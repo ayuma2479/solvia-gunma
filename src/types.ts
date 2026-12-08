@@ -65,8 +65,10 @@ export interface RepairCase {
 export type MonitoringLevel = '要対応' | '要確認' | '正常'
 // outputKw は、取得元が瞬時出力を返さないとき null。0で埋めると停止と見分けがつかなくなるため区別する。
 export interface MonitoringStatus { siteId: string; outputKw: number | null; level: MonitoringLevel; alert: string | null; alertAt: string | null }
-// live は実際の遠隔監視システムから取れた値かどうか。warnings は欠損・失敗の理由で、画面に出す。
-export interface MonitoringSnapshot { source: string; live: boolean; fetchedAt: string; statuses: MonitoringStatus[]; warnings: string[] }
+// live は実際の遠隔監視システムから取れた値かどうか。模擬データのときは source を null にして、
+// 画面に取得元の名前を出さない（AGENTS.md「デモの前提」）。
+// unavailableSiteIds は、接続はできたが値が取れなかった発電所。「アラーム無し」と区別して出す。
+export interface MonitoringSnapshot { source: string | null; live: boolean; fetchedAt: string; statuses: MonitoringStatus[]; warnings: string[]; unavailableSiteIds: string[] }
 
 export interface InspectionPhoto {
   photoId: string

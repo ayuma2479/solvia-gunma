@@ -63,11 +63,24 @@ describe('FusionSolarSource', () => {
     expect(calls[2].body).toMatchObject({ stationCodes: 'NE=DEMO05,NE=DEMO08' })
   })
 
-  it('瞬時出力を取得しないことを警告に出す', async () => {
+  it('瞬時出力は取得せず null にする。常に出る警告は足さない', async () => {
     const { fetchImpl } = stub()
     const snapshot = await new FusionSolarSource(config, fetchImpl).snapshot(['S-05'], now)
-    expect(snapshot.warnings).toContain('FusionSolarからは瞬時出力を取得していません。現在出力は「—」と表示します。')
     expect(snapshot.statuses.every(status => status.outputKw === null)).toBe(true)
+    // 毎回出る警告は読み飛ばされ、本当の失敗が埋もれる。仕様としての「取れない」は出力欄の「—」で伝える。
+    expect(snapshot.warnings).toEqual([])
+  })
+
+  it('アラームを遡る期間は既定7日。環境変数で変えられる', async () => {
+    const { calls, fetchImpl } = stub()
+    await new FusionSolarSource(config, fetchImpl).snapshot(['S-05'], now)
+    const body = calls.find(call => call.url.endsWith('/thirdData/getAlarmList'))!.body as { beginTime: number; endTime: number }
+    expect(body.endTime - body.beginTime).toBe(7 * 24 * 60 * 60 * 1000)
+
+    const { calls: shortCalls, fetchImpl: shortFetch } = stub()
+    await new FusionSolarSource({ ...config, lookbackHours: 48 }, shortFetch).snapshot(['S-05'], now)
+    const shortBody = shortCalls.find(call => call.url.endsWith('/thirdData/getAlarmList'))!.body as { beginTime: number; endTime: number }
+    expect(shortBody.endTime - shortBody.beginTime).toBe(48 * 60 * 60 * 1000)
   })
 
   it('復旧済み（status 2）のアラームは候補にしない', async () => {
@@ -103,7 +116,7 @@ describe('FusionSolarSource', () => {
   it('認証失敗は原因が分かる日本語で返す', async () => {
     const { fetchImpl } = stub({ login: () => ok({ success: false, failCode: 20400 }) })
     await expect(new FusionSolarSource(config, fetchImpl).snapshot(['S-05'], now))
-      .rejects.toThrow('FusionSolarの認証に失敗しました。APIユーザー名・パスワードを確認してください。')
+      .rejects.toThrow('FusionSolarの認証に失敗しました。APIユーザー名（userName）とシステムコード（systemCode）を確認してください。')
   })
 
   it('呼び出し上限の超過は再実行できるものとして扱う', async () => {

@@ -1,5 +1,6 @@
-// 取得元の切り替えと、取れなかったときの見せ方を確認する。
-// 「取れていない」ことを隠して模擬データを実データのように見せない、という一点を守る。
+// 取得元の切り替えと、取れなかったときの見せ方を確認する。守りたいのは2点。
+//   - 模擬データを、実データのように見せない
+//   - 実データで動いているときに、模擬データのアラームを混ぜない（架空の不具合案件が作られるのを防ぐ）
 
 import { describe, expect, it } from 'vitest'
 import { createSeed } from '../mock/seed'
@@ -7,54 +8,60 @@ import { fetchSnapshot } from './monitoringService'
 
 const now = new Date('2026-12-08T09:00:00.000Z')
 const sites = createSeed(now).sites
+const siteIds = sites.map(site => site.siteId)
 const json = (body: unknown) => async () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+const at = (siteId: string) => siteIds.indexOf(siteId)
 
 describe('fetchSnapshot', () => {
-  it('Functionsに繋がらないときは模擬データを出し、実データだとは言わない', async () => {
+  it('Functionsに繋がらないときは、これまでどおり模擬データを出す。取得元も警告も出さない', async () => {
     const snapshot = await fetchSnapshot(sites, now, async () => { throw new Error('offline') })
     expect(snapshot.live).toBe(false)
-    expect(snapshot.source).toBe('デモ用の模擬データ')
+    // AGENTS.md「デモの前提」：UI内に「デモ」「モック」等の注記を入れない。source が null なら画面に出ない。
+    expect(snapshot.source).toBeNull()
+    expect(snapshot.warnings).toEqual([])
+    expect(snapshot.unavailableSiteIds).toEqual([])
     expect(snapshot.statuses).toHaveLength(sites.length)
   })
 
-  it('接続情報が未設定のときは、その理由を画面に出す', async () => {
-    const snapshot = await fetchSnapshot(sites, now, json({ configured: false, reason: '遠隔監視システムの接続情報が設定されていません。デモ用の模擬データを表示しています。' }))
+  it('接続情報が未設定のときも、模擬データのまま注記を出さない', async () => {
+    const snapshot = await fetchSnapshot(sites, now, json({ configured: false }))
     expect(snapshot.live).toBe(false)
-    expect(snapshot.warnings).toEqual(['遠隔監視システムの接続情報が設定されていません。デモ用の模擬データを表示しています。'])
+    expect(snapshot.source).toBeNull()
+    expect(snapshot.warnings).toEqual([])
   })
 
-  it('取得できた発電所だけ差し替え、返ってこなかった分は模擬データのまま残す', async () => {
-    const fallbackFor = (siteId: string) => sites.findIndex(site => site.siteId === siteId)
+  it('取得できたときは実データを出し、返ってこなかった発電所に模擬データを混ぜない', async () => {
     const snapshot = await fetchSnapshot(sites, now, json({
       configured: true,
       source: 'FusionSolar',
       fetchedAt: '2026-12-08T09:00:30.000Z',
       statuses: [{ siteId: 'S-05', outputKw: null, level: '要対応', alert: 'PCS停止', alertAt: '2026-12-08T08:18:00.000Z' }],
-      warnings: ['FusionSolarの発電所一覧に見つかりません：S-08'],
+      warnings: ['FusionSolarの発電所IDが未設定です：S-08'],
     }))
 
     expect(snapshot.live).toBe(true)
     expect(snapshot.source).toBe('FusionSolar')
     expect(snapshot.fetchedAt).toBe('2026-12-08T09:00:30.000Z')
-    expect(snapshot.statuses).toHaveLength(sites.length)
-    expect(snapshot.statuses[fallbackFor('S-05')]).toEqual({ siteId: 'S-05', outputKw: null, level: '要対応', alert: 'PCS停止', alertAt: '2026-12-08T08:18:00.000Z' })
-    // 取得対象外だった発電所は模擬データの値が残る
-    expect(snapshot.statuses[fallbackFor('S-01')].siteId).toBe('S-01')
-    expect(snapshot.warnings).toEqual(['FusionSolarの発電所一覧に見つかりません：S-08'])
+    expect(snapshot.statuses[at('S-05')]).toEqual({ siteId: 'S-05', outputKw: null, level: '要対応', alert: 'PCS停止', alertAt: '2026-12-08T08:18:00.000Z' })
+
+    // 返ってこなかった発電所は「取得なし」。模擬データの S-08 のアラームが残っていないことを確かめる。
+    expect(snapshot.unavailableSiteIds).toEqual(siteIds.filter(siteId => siteId !== 'S-05'))
+    expect(snapshot.statuses[at('S-08')]).toEqual({ siteId: 'S-08', outputKw: null, level: '正常', alert: null, alertAt: null })
+    expect(snapshot.statuses.filter(status => status.alert !== null)).toHaveLength(1)
   })
 
-  it('取得に失敗したときは、模擬データであることと理由の両方を出す', async () => {
+  it('取得に失敗したときは全部を取得なしにし、模擬データで埋めない', async () => {
     const snapshot = await fetchSnapshot(sites, now, json({
       configured: true,
       source: 'FusionSolar',
       statuses: [],
       warnings: [],
-      error: 'FusionSolarの認証に失敗しました。APIユーザー名・パスワードを確認してください。',
+      error: 'FusionSolarの認証に失敗しました。APIユーザー名（userName）とシステムコード（systemCode）を確認してください。',
     }))
 
-    expect(snapshot.live).toBe(false)
-    expect(snapshot.source).toContain('取得できず、模擬データを表示')
-    expect(snapshot.warnings).toEqual(['FusionSolarの認証に失敗しました。APIユーザー名・パスワードを確認してください。'])
-    expect(snapshot.statuses).toHaveLength(sites.length)
+    expect(snapshot.live).toBe(true)
+    expect(snapshot.warnings).toEqual(['FusionSolarの認証に失敗しました。APIユーザー名（userName）とシステムコード（systemCode）を確認してください。'])
+    expect(snapshot.unavailableSiteIds).toEqual(siteIds)
+    expect(snapshot.statuses.every(status => status.alert === null && status.outputKw === null)).toBe(true)
   })
 })

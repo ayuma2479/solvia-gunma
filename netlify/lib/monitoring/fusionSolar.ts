@@ -17,12 +17,18 @@ export interface FusionSolarConfig {
   systemCode: string
   // SOLVIAの発電所ID → FusionSolarの plantCode。発電所一覧に出てこないIDは取得できないものとして警告に出す。
   siteMap: Record<string, string>
+  // アラームを遡る時間。未指定なら7日。
+  lookbackHours?: number
 }
 
 // 1回のアラーム取得で渡せる stationCodes の件数。発電所一覧の1ページ上限に合わせる。
 const CHUNK = 100
-// アラームを遡って取得する時間。取得間隔30分に対して十分な余裕をとる。
-const LOOKBACK_MS = 24 * 60 * 60 * 1000
+// アラームを遡って取得する時間。
+// getAlarmList の beginTime/endTime が「発生時刻で絞る」仕様の場合、これより前に出て
+// まだ続いているアラーム（週末から止まりっぱなしのPCSなど）が落ちる。
+// 実アカウントでの疎通確認時に、発生時刻で絞るのか期間内に発生中のものを返すのかを確かめるまで、
+// 既定を長めの7日にし、環境変数で変えられるようにしておく。
+const DEFAULT_LOOKBACK_HOURS = 24 * 7
 // XSRF-TOKEN の有効期限は30分。期限ぎりぎりでの失敗を避けて短めに使い回す。
 const TOKEN_TTL_MS = 25 * 60 * 1000
 
@@ -40,7 +46,7 @@ const num = (value: unknown): number | null => {
 
 // 手順書の「うまくいかないとき」に対応する。failCode はログインにも各APIにも返る。
 function describeFailure(failCode: number | null, message: string): SourceError {
-  if (failCode === 20400) return new SourceError('FusionSolarの認証に失敗しました。APIユーザー名・パスワードを確認してください。')
+  if (failCode === 20400) return new SourceError('FusionSolarの認証に失敗しました。APIユーザー名（userName）とシステムコード（systemCode）を確認してください。')
   if (failCode === 407) return new SourceError('FusionSolarの呼び出し回数の上限を超えました。取得間隔をあけて再実行します。', true)
   if (failCode === 429) return new SourceError('FusionSolar側が混み合っています。1分以上あけて再実行します。', true)
   if (failCode === 305 || failCode === 401) return new SourceError('FusionSolarのセッションが切れました。再ログインします。', true)
@@ -117,9 +123,10 @@ export class FusionSolarSource implements MonitoringSource {
     const found = new Map<string, SourceStatus>()
     for (let index = 0; index < codes.length; index += CHUNK) {
       const chunk = codes.slice(index, index + CHUNK)
+      const lookbackMs = (this.config.lookbackHours ?? DEFAULT_LOOKBACK_HOURS) * 60 * 60 * 1000
       const body = await this.call('/thirdData/getAlarmList', {
         stationCodes: chunk.join(','),
-        beginTime: now.getTime() - LOOKBACK_MS,
+        beginTime: now.getTime() - lookbackMs,
         endTime: now.getTime(),
         language: 'ja_JP',
       }, now)
@@ -173,9 +180,8 @@ export class FusionSolarSource implements MonitoringSource {
     })
 
     // 瞬時出力は発電所単位のリアルタイムKPIに含まれない（日積算の電力量しか返らない）。
-    // 0で埋めると停止と区別がつかなくなるため、取得していないことを明示する。
-    warnings.push('FusionSolarからは瞬時出力を取得していません。現在出力は「—」と表示します。')
-
+    // 仕様として常に取れないものなので、警告には出さず、出力欄の「—」で伝える。
+    // 毎回出る警告は読み飛ばされ、本当の失敗が埋もれる。
     return { source: this.name, fetchedAt: now.toISOString(), statuses, warnings }
   }
 }

@@ -3,9 +3,11 @@ import { formatNumber, formatQuantity, formatShortDate, formatTime } from '../lo
 import { useMonitoring } from '../services/monitoringService'
 import type { Inspection, RepairCase, Site } from '../types'
 
-type SiteState = '要対応' | '要確認' | '修繕対応中' | '正常'
-const stateOrder: SiteState[] = ['要対応', '要確認', '修繕対応中', '正常']
-const stateTone: Record<SiteState, string> = { 要対応: 'red', 要確認: 'amber', 修繕対応中: 'blue', 正常: 'green' }
+type SiteState = '要対応' | '要確認' | '修繕対応中' | '正常' | '取得なし'
+const stateOrder: SiteState[] = ['要対応', '要確認', '修繕対応中', '取得なし', '正常']
+// 集計に出すのは運用上の状態だけ。取得なしは件数ではなく、カードと警告欄で伝える。
+const summaryStates: SiteState[] = ['要対応', '要確認', '修繕対応中', '正常']
+const stateTone: Record<SiteState, string> = { 要対応: 'red', 要確認: 'amber', 修繕対応中: 'blue', 正常: 'green', 取得なし: 'grey' }
 const areaOrder = ['渋川市', '前橋市', '高崎市', '伊勢崎市', '沼田市']
 
 export function MonitoringScreen({ sites, inspections, repairCases, onOpenKarte, onRegisterIncident }: { sites: Site[]; inspections: Inspection[]; repairCases: RepairCase[]; onOpenKarte: (siteId: string) => void; onRegisterIncident: (monitor: import('../types').MonitoringStatus) => void }) {
@@ -15,7 +17,8 @@ export function MonitoringScreen({ sites, inspections, repairCases, onOpenKarte,
     return sites.map(site => {
       const monitor = snapshot.statuses.find(item => item.siteId === site.siteId)!
       const openRepair = repairCases.find(item => item.siteId === site.siteId && item.status !== '完了')
-      const state: SiteState = monitor.level !== '正常' ? monitor.level : openRepair ? '修繕対応中' : '正常'
+      const unavailable = snapshot.unavailableSiteIds.includes(site.siteId)
+      const state: SiteState = unavailable ? '取得なし' : monitor.level !== '正常' ? monitor.level : openRepair ? '修繕対応中' : '正常'
       const next = inspections.filter(item => item.siteId === site.siteId && item.status !== '完了').sort((a, b) => a.scheduledOn.localeCompare(b.scheduledOn))[0]
       return { site, monitor, openRepair, state, next }
     }).sort((a, b) => stateOrder.indexOf(a.state) - stateOrder.indexOf(b.state) || areaOrder.indexOf(a.site.area) - areaOrder.indexOf(b.site.area))
@@ -27,13 +30,13 @@ export function MonitoringScreen({ sites, inspections, repairCases, onOpenKarte,
   const count = (state: SiteState) => rows.filter(row => row.state === state).length
 
   return <div className="page" data-testid="monitoring-screen">
-    <div className="page-heading"><div><h1>統合監視</h1><p>監視システムをまたいで、発電所の状態と対応中の案件をまとめて確認します。</p></div><span className="page-meta" data-testid="monitoring-source">{snapshot.source} · {formatTime(snapshot.fetchedAt)} 取得</span></div>
+    <div className="page-heading"><div><h1>統合監視</h1><p>監視システムをまたいで、発電所の状態と対応中の案件をまとめて確認します。</p></div><span className="page-meta" data-testid="monitoring-source">{snapshot.source ? `${snapshot.source} · ` : ''}{formatTime(snapshot.fetchedAt)} 取得</span></div>
     {snapshot.warnings.length > 0 && <div className="panel alert-fail" role="status" data-testid="monitoring-warnings">
       <strong>取得できていない情報があります</strong>
       <ul>{snapshot.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
     </div>}
     <section className="summary-strip monitoring-metrics" aria-label="発電所の状態">
-      {stateOrder.map(state => <div key={state} className={state === '要対応' && count(state) ? 'is-alert' : ''}><span>{state === '正常' ? '正常稼働' : state}</span><strong>{count(state)}{state === '正常' && <small> / {rows.length}</small>}</strong></div>)}
+      {summaryStates.map(state => <div key={state} className={state === '要対応' && count(state) ? 'is-alert' : ''}><span>{state === '正常' ? '正常稼働' : state}</span><strong>{count(state)}{state === '正常' && <small> / {summaryStates.reduce((total, item) => total + count(item), 0)}</small>}</strong></div>)}
     </section>
     <section aria-label="発電所一覧">
       <div className="monitoring-heading"><h2>発電所</h2><span className="text-muted">{formatNumber(visible.length)}件を表示</span></div>
@@ -42,7 +45,7 @@ export function MonitoringScreen({ sites, inspections, repairCases, onOpenKarte,
         <div className="monitoring-card-top"><span>{site.area}</span><span className={`status status-${stateTone[state]}`}><i />{state}</span></div>
         <h3>{site.name}</h3><p className="text-muted">{site.monitoringSystem}</p>
         <div className="monitoring-output"><span>現在出力 / 容量</span><strong>{monitor.outputKw === null ? '—' : formatNumber(monitor.outputKw, 1)} / {formatQuantity(site.capacityKw, 'kW', 1)}</strong></div>
-        <div className="monitoring-alert">{monitor.alert ? <><span className={state === '要対応' ? 'text-fail' : ''}>{monitor.alert}</span><small>{formatTime(monitor.alertAt!)} 受信</small></> : openRepair ? <><span>{openRepair.title}</span><small>修繕：{openRepair.status}</small></> : <span className="text-muted">アラームなし</span>}</div>
+        <div className="monitoring-alert">{state === '取得なし' ? <span className="text-muted">状態を取得できていません</span> : monitor.alert ? <><span className={state === '要対応' ? 'text-fail' : ''}>{monitor.alert}</span><small>{formatTime(monitor.alertAt!)} 受信</small></> : openRepair ? <><span>{openRepair.title}</span><small>修繕：{openRepair.status}</small></> : <span className="text-muted">アラームなし</span>}</div>
         <p className="monitoring-next">次回点検：{next ? <>{formatShortDate(next.scheduledOn, now)} · {next.status}</> : '予定なし'}</p>
         {monitor.alert && <button className="button button-primary" onClick={() => onRegisterIncident(monitor)}>不具合対応台帳へ</button>}<button className="button button-secondary" onClick={() => onOpenKarte(site.siteId)}>発電所カルテ</button>
       </article>)}</div>

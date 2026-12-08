@@ -119,6 +119,8 @@ img{display:block;max-width:100%}
 .status-amber{background:var(--caution-soft);color:var(--caution)}
 .status-green{background:var(--ok-soft);color:var(--ok)}
 .status-red{background:var(--fail-soft);color:var(--fail)}
+/* 取得できていない状態。正常（緑）とも異常（赤・黄）とも取り違えないよう、色を持たせない。 */
+.status-grey{background:var(--line);color:var(--ink-muted)}
 
 /* 判定マーク：紙の記録簿の判定印。作業の状態（.status）とは見た目を分ける */
 .judgement{display:inline-flex;align-items:center;justify-content:center;min-width:52px;padding:1px var(--space-2);border:1px solid currentColor;border-radius:var(--radius-sm);background:var(--surface);font-size:var(--text-label);font-weight:700;white-space:nowrap}
