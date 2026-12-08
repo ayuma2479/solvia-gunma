@@ -149,8 +149,11 @@ FUSIONSOLAR_SITE_MAP=S-01=NE=1234567,S-05=NE=7654321
 ### 確認
 
 ```bash
-npm test     # 架空の資格情報とスタブ応答で、ログイン → 発電所一覧 → アラーム取得までの契約を確認する
+npm test     # 架空の資格情報とスタブ応答で確認する
 ```
+
+- `netlify/lib/monitoring/fusionSolar.test.ts`：ログイン → 発電所一覧 → アラーム取得までの契約
+- `netlify/functions/monitoring.test.ts`：取得結果のキャッシュ。Netlify Blobs と `fetch` を差し替えて、関数からアダプタまでを通しで動かす
 
 実アカウントでの疎通確認は、社内手順書「FusionSolar APIアカウント発行手順」のステップ6に従って別途行います。
 
