@@ -63,7 +63,10 @@ export interface RepairCase {
 }
 
 export type MonitoringLevel = '要対応' | '要確認' | '正常'
-export interface MonitoringStatus { siteId: string; outputKw: number; level: MonitoringLevel; alert: string | null; alertAt: string | null }
+// outputKw は、取得元が瞬時出力を返さないとき null。0で埋めると停止と見分けがつかなくなるため区別する。
+export interface MonitoringStatus { siteId: string; outputKw: number | null; level: MonitoringLevel; alert: string | null; alertAt: string | null }
+// live は実際の遠隔監視システムから取れた値かどうか。warnings は欠損・失敗の理由で、画面に出す。
+export interface MonitoringSnapshot { source: string; live: boolean; fetchedAt: string; statuses: MonitoringStatus[]; warnings: string[] }
 
 export interface InspectionPhoto {
   photoId: string
