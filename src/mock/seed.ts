@@ -1,5 +1,5 @@
 // MOCK: 発電所・オーナー・点検履歴・修繕案件はすべて架空のシードデータ。日付は実行日を基準に相対で生成する。
-import { visualItems } from '../config/visualItems'
+import { defaultVisualResult, visualItemIds, visualItems } from '../config/visualItems'
 import { addDays, addYears, daysInMonth, toDateString } from '../logic/dates'
 import { buildMeasurementEntries, judgeMeasurements, measurementKey } from '../logic/judge'
 import { findCircuit } from '../logic/site'
@@ -12,7 +12,7 @@ import { checkReport, reportFingerprint } from '../logic/reportCheck'
 export interface DemoState { incidents?: import('../types').Incident[]; version: 1; seedVersion: number; seededOn: string; sites: Site[]; inspections: Inspection[]; repairCases: RepairCase[]; photos: InspectionPhoto[]; reportReviews: ReportReview[] }
 
 // シードの中身（発電所構成・履歴・シナリオ）を変えたら上げる。保存データと食い違うとシードを作り直す。
-export const seedVersion = 9
+export const seedVersion = 10
 
 export const demoSiteId = 'S-03'
 export const inspectorName = '点検担当 A'
@@ -101,7 +101,7 @@ function buildInspection(site: Site, spec: InspectionSpec, previous?: Inspection
   const random = seededRandom(inspectionId)
   const weather: Weather = random() < 0.7 ? '晴れ' : '曇り'
   const raws = sampleMeasurementRaws(site, random, spec.overrides)
-  const visual: VisualEntry[] = empty.visual.map(entry => ({ ...entry, result: spec.visual?.[entry.itemId]?.result ?? '○', comment: spec.visual?.[entry.itemId]?.comment ?? '' }))
+  const visual: VisualEntry[] = empty.visual.map(entry => ({ ...entry, result: spec.visual?.[entry.itemId]?.result ?? defaultVisualResult(entry.itemId), comment: spec.visual?.[entry.itemId]?.comment ?? '' }))
   const measurements = judgeMeasurements(empty.measurements.map(entry => ({ ...entry, raw: raws[entry.key] })), site, weather, previous?.measurements)
   return { ...empty, inspectedOn: spec.scheduledOn, weather, visual, measurements, findings: spec.findings ?? [] }
 }
@@ -148,9 +148,9 @@ function pastFindings(site: Site, yearsAgo: number): Pick<InspectionSpec, 'overr
   if (site.siteId === demoSiteId) {
     const overrides = { [measurementKey('DC絶縁抵抗', 'PCS-2', 'PCS-2/回路2')]: { 3: '25', 2: '18', 1: '12' }[yearsAgo] ?? '' }
     if (yearsAgo !== 1) return { overrides }
-    return { overrides, visual: { 'AR-07': { result: '×', comment: 'アレイB北側に雑草が伸び、下段モジュールに影がかかっている' } }, findings: [{ findingId: 'F-S03-WEEDS', source: 'visual', refKey: 'AR-07', arrayId: 'B', comment: 'アレイB北側の雑草（下段に影）', photoIds: [] }] }
+    return { overrides, visual: { [visualItemIds.weeds]: { result: '×', comment: 'アレイB北側に雑草が伸び、下段モジュールに影がかかっている' } }, findings: [{ findingId: 'F-S03-WEEDS', source: 'visual', refKey: visualItemIds.weeds, arrayId: 'B', comment: 'アレイB北側の雑草（下段に影）', photoIds: [] }] }
   }
-  if (site.siteId === 'S-07' && yearsAgo === 1) return { visual: { 'JB-05': { result: '×', comment: '接続箱2のSPD表示窓が赤色（劣化表示）' } }, findings: [{ findingId: 'F-S07-SPD', source: 'visual', refKey: 'JB-05', comment: '接続箱2のSPD劣化表示', photoIds: [] }] }
+  if (site.siteId === 'S-07' && yearsAgo === 1) return { visual: { [visualItemIds.spd]: { result: '×', comment: '接続箱2のSPD表示窓が赤色（劣化表示）' } }, findings: [{ findingId: 'F-S07-SPD', source: 'visual', refKey: visualItemIds.spd, comment: '接続箱2のSPD劣化表示', photoIds: [] }] }
   if (site.siteId === 'S-08' && yearsAgo === 1) return { overrides: { [measurementKey('DC絶縁抵抗', 'PCS-1', 'PCS-1/回路1')]: '1.1' } }
   return {}
 }

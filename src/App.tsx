@@ -27,7 +27,42 @@ import { LoginScreen } from './screens/LoginScreen'
 import { loadSession, signOut, type Session } from './services/session'
 import { SharedField } from './screens/field/SharedField'
 import { isConnectionError, resizeImage, sharedInspectionService, type FieldContext, type SharedInspection } from './services/sharedInspectionService'
-import type { Incident, IncidentSource, IncidentLogKind, MonitoringStatus, Inspection, InspectionPhoto, RepairCase, ReportCheckIssue, ReportReview } from './types'
+import type { Incident, IncidentSource, IncidentLogKind, MonitoringRemoteSite, MonitoringStatus, Inspection, InspectionPhoto, RepairCase, ReportCheckIssue, ReportReview, Site } from './types'
+
+// 遠隔監視システムから取得した台帳未登録の発電所を、カルテ・駆けつけ点検で扱える最小構成の Site に補完する。
+function buildRemoteSite(remote: MonitoringRemoteSite, today: string): Site {
+  const pcsCount = Math.max(1, Math.min(20, Math.round((remote.capacityKw || 49.5) / 4.95)))
+  const ratedKw = remote.capacityKw > 0 ? Math.round((remote.capacityKw / pcsCount) * 100) / 100 : 4.95
+  const rows = pcsCount * 2
+  const cols = 10
+  return {
+    siteId: remote.siteId,
+    name: remote.name,
+    area: remote.area,
+    address: remote.address,
+    capacityKw: remote.capacityKw || 49.5,
+    gridConnectedOn: remote.gridConnectedOn ?? today,
+    owner: '台帳未登録',
+    monitoringSystem: remote.monitoringSystem,
+    module: { model: '未登録', vocPerModule: 39.85, pmaxW: 300, count: rows * cols },
+    arrays: [{ arrayId: 'A', label: 'アレイA', rows, cols }],
+    pcs: Array.from({ length: pcsCount }, (_, index) => ({
+      pcsId: `PCS-${index + 1}`,
+      maker: 'Huawei',
+      model: 'SUN2000',
+      ratedKw,
+      gridType: '単相3線',
+      circuits: [1, 2].map(circuitNo => ({
+        circuitId: `PCS-${index + 1}/回路${circuitNo}`,
+        seriesCount: cols,
+        arrayId: 'A',
+        rows: [index * 2 + circuitNo],
+      })),
+    })),
+    groundingClass: 'D',
+    groundingRelaxed: false,
+  }
+}
 
 // offline：Functionsに繋がらない。同じ端末での現場入力を案内する
 type ShareState = { open: boolean; shared: SharedInspection | null; loading: boolean; error: string; offline: boolean }
@@ -197,13 +232,17 @@ function Admin({ session, onSignOut }: { session: Session; onSignOut: () => void
   const incident = incidents.find(item => item.id === incidentId)
   const incidentSite = incident && state.sites.find(item => item.siteId === incident.siteId)
   const openIncident = (id: string) => { setIncidentId(id); go('incident') }
-  const createIncident = (siteId: string, title: string, source: IncidentSource, monitor?: MonitoringStatus) => {
+  const createIncident = (siteId: string, title: string, source: IncidentSource, monitor?: MonitoringStatus, remote?: MonitoringRemoteSite) => {
     const existing = monitor && existingAlarm(incidents, monitor)
     if (existing) return openIncident(existing.id)
     const at = new Date().toISOString()
     const id = 'INC-' + crypto.randomUUID()
     const item: Incident = { id, siteId, title, source, occurredAt: monitor?.alertAt ?? at, assignee: '', dueOn: '', decision: '未判断', reason: '', logs: [{ id: 'LOG-' + crypto.randomUUID(), at, kind: '登録', by: session.name, text: title }], ...(monitor ? { alarmKey: alarmKey(monitor) } : {}) }
-    setState(current => ({ ...current, incidents: [...(current.incidents ?? []), item] }))
+    setState(current => ({
+      ...current,
+      sites: remote && !current.sites.some(site => site.siteId === remote.siteId) ? [...current.sites, buildRemoteSite(remote, toDateString(new Date()))] : current.sites,
+      incidents: [...(current.incidents ?? []), item],
+    }))
     openIncident(id)
   }
   const updateIncident = (patch: Partial<Incident>) => setState(current => ({ ...current, incidents: (current.incidents ?? []).map(item => item.id === incidentId ? { ...item, ...patch } : item) }))
@@ -216,7 +255,13 @@ function Admin({ session, onSignOut }: { session: Session; onSignOut: () => void
     const id = 'INS-' + crypto.randomUUID(), at = new Date().toISOString()
     setState(current => scheduleIncident(current, incidentId, date, inspector.trim(), note.trim(), id, at, session.name))
   }
-  const openKarte = (siteId: string) => { setKarteSiteId(siteId); go('karte') }
+  const openKarte = (siteId: string, remote?: MonitoringRemoteSite) => {
+    if (remote) {
+      setState(current => current.sites.some(site => site.siteId === remote.siteId) ? current : { ...current, sites: [...current.sites, buildRemoteSite(remote, toDateString(new Date()))] })
+    }
+    setKarteSiteId(siteId)
+    go('karte')
+  }
   const openRepair = (caseId: string) => { setRepairId(caseId); go('repair') }
   const openReview = (id: string) => { setReviewId(id); go('reportCheck') }
   const review = state.reportReviews.find(item => item.reviewId === reviewId)
@@ -288,7 +333,7 @@ function Admin({ session, onSignOut }: { session: Session; onSignOut: () => void
   }
 
   return <AppShell view={view} onNavigate={go} session={session} onSignOut={onSignOut}>
-    {view === 'monitoring' && <MonitoringScreen sites={state.sites} inspections={state.inspections} repairCases={state.repairCases} onOpenKarte={openKarte} onRegisterIncident={monitor => monitor.alert && createIncident(monitor.siteId, monitor.alert, '遠隔監視', monitor)} />}
+    {view === 'monitoring' && <MonitoringScreen sites={state.sites} inspections={state.inspections} repairCases={state.repairCases} onOpenKarte={openKarte} onRegisterIncident={(monitor, remote) => monitor.alert && createIncident(monitor.siteId, monitor.alert, '遠隔監視', monitor, remote)} />}
     {view === 'incidents' && <IncidentListScreen sites={state.sites} inspections={state.inspections} repairCases={state.repairCases} incidents={incidents} onOpen={openIncident} onOpenRepair={openRepair} onCreate={createIncident} />}
     {view === 'incident' && incident && incidentSite && <IncidentDetailScreen key={incident.id} incident={incident} site={incidentSite} inspections={state.inspections} repairCases={state.repairCases} onUpdate={updateIncident} onLog={recordIncident} onSchedule={scheduleVisit} onOpenInspection={openPrep} onOpenRepair={openRepair} onBack={() => go('incidents')} onOpenKarte={() => openKarte(incident.siteId)} />}
     {view === 'schedule' && <ScheduleScreen sites={state.sites} inspections={state.inspections} reviews={state.reportReviews} onOpenReview={openReview} onOpen={openPrep} onReset={resetData} />}

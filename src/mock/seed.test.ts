@@ -63,7 +63,7 @@ describe('シードデータ', () => {
   })
   it('前回はアレイB周辺の雑草を指摘し、除草の修繕案件は完了済み', () => {
     const last = demoInspections.filter(inspection => inspection.status === '完了').at(-1)!
-    expect(last.visual.find(entry => entry.itemId === 'AR-07')!.result).toBe('×')
+    expect(last.visual.find(entry => entry.itemId === 'AR-09')!.result).toBe('×')
     expect(seed.repairCases.find(item => item.siteId === demoSiteId)).toMatchObject({ status: '完了', inspectionId: last.inspectionId, customerDecision: 'その他（作業実施）' })
   })
   it('全発電所に今月の点検がある。報告書チェック待ちは未完了で、完了済みの点検だけ1年後の予定がある', () => {

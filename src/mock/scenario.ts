@@ -1,5 +1,6 @@
 // MOCK: 「デモ入力」ボタンで一括入力するシナリオ値（SDD 6.4）。
 // アレイB 1段目5列目のモジュール割れから浸水し、その段を担当するPCS-2 回路2の絶縁抵抗が0.3MΩまで低下した、という筋書き。
+import { defaultVisualResult } from '../config/visualItems'
 import { judgeMeasurements, measurementKey } from '../logic/judge'
 import type { Finding, Inspection, InspectionPhoto, Site } from '../types'
 import { sampleMeasurementRaws, seededRandom } from './seed'
@@ -19,7 +20,7 @@ export function applyScenario(inspection: Inspection, site: Site, previous?: Pic
   const photoId = scenarioPhotoId(inspection.inspectionId)
   const visual = inspection.visual.map(entry => entry.itemId === 'AR-01'
     ? { ...entry, result: '×' as const, comment: 'アレイB 1段目5列目のモジュール表面ガラスに割れ', photoIds: [photoId] }
-    : { ...entry, result: entry.result ?? '○' as const })
+    : { ...entry, result: entry.result ?? defaultVisualResult(entry.itemId) })
   const panels = [{ row: scenarioPanel.row, col: scenarioPanel.col }]
   const findings: Finding[] = [
     { findingId: `F-${inspection.inspectionId}-PANEL`, source: 'visual', refKey: 'AR-01', arrayId: scenarioPanel.arrayId, panels, circuitId: scenarioCircuitId, comment: 'モジュール表面ガラスの割れ（雨水が入りやすい状態）', photoIds: [photoId] },

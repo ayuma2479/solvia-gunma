@@ -2,7 +2,7 @@
 // 実際のFusionSolarへは接続しない。実アカウントでの疎通は資格情報の受領後に別途行う。
 
 import { describe, expect, it } from 'vitest'
-import { FusionSolarSource, parseSiteMap, type FusionSolarConfig } from './fusionSolar'
+import { FusionSolarSource, extractArea, parseSiteMap, type FusionSolarConfig } from './fusionSolar'
 import { SourceError } from './types'
 
 const config: FusionSolarConfig = {
@@ -155,12 +155,48 @@ describe('FusionSolarSource', () => {
     expect(calls.filter(call => call.url.endsWith('/thirdData/login'))).toHaveLength(2)
   })
 
-  it('対応付けが空のときはAPIを呼ばない', async () => {
-    const { calls, fetchImpl } = stub()
+  it('対応付け（siteMap）が未指定のときは、APIアカウントに紐づく全発電所とアラームを取り込む', async () => {
+    const { calls, fetchImpl } = stub({
+      stations: () => ok({
+        success: true,
+        data: {
+          list: [
+            { plantCode: 'NE=DEMO05', plantName: '高崎市 第5発電所', plantAddress: '群馬県高崎市新保町', capacity: 49.5, gridConnectionDate: '2021-11-24T18:02:19+09:00' },
+            { plantCode: 'NE=DEMO08', plantName: '甘楽発電所', plantAddress: '日本', capacity: 49, gridConnectionDate: '2020-11-18T00:00:00+09:00' },
+          ],
+          pageCount: 1,
+        },
+      }),
+    })
     const snapshot = await new FusionSolarSource({ ...config, siteMap: {} }, fetchImpl).snapshot(['S-05'], now)
+    expect(calls).toHaveLength(3)
+    expect(snapshot.warnings).toEqual([])
+    expect(snapshot.sites).toEqual([
+      { siteId: 'NE=DEMO05', name: '高崎市 第5発電所', area: '高崎市', address: '群馬県高崎市新保町', capacityKw: 49.5, gridConnectedOn: '2021-11-24', monitoringSystem: 'FusionSolar' },
+      { siteId: 'NE=DEMO08', name: '甘楽発電所', area: 'その他', address: '所在地未登録', capacityKw: 49, gridConnectedOn: '2020-11-18', monitoringSystem: 'FusionSolar' },
+    ])
+    expect(snapshot.statuses).toEqual([
+      { siteId: 'NE=DEMO05', outputKw: null, level: '要対応', alert: 'PCS-4 停止（系統過電圧）', alertAt: '2026-12-08T08:18:00.000Z' },
+      { siteId: 'NE=DEMO08', outputKw: null, level: '正常', alert: null, alertAt: null },
+    ])
+  })
+
+  it('siteMap があり対象発電所が1件も紐付いていないときはAPIを呼ばない', async () => {
+    const { calls, fetchImpl } = stub()
+    const snapshot = await new FusionSolarSource(config, fetchImpl).snapshot(['S-01'], now)
     expect(calls).toHaveLength(0)
     expect(snapshot.statuses).toEqual([])
-    expect(snapshot.warnings).toContain('FusionSolarの発電所IDが未設定です：S-05')
+    expect(snapshot.warnings).toContain('FusionSolarの発電所IDが未設定です：S-01')
+  })
+})
+
+describe('extractArea', () => {
+  it('住所・発電所名から市区町村や都道府県を抜き出す', () => {
+    expect(extractArea('A発電所', '群馬県伊勢崎市境上武士')).toBe('伊勢崎市')
+    expect(extractArea('伊勢崎市 第2発電所', '群馬県')).toBe('伊勢崎市')
+    expect(extractArea('新里町新川発電所', '日本')).toBe('新里町')
+    expect(extractArea('B発電所', '群馬県')).toBe('群馬県')
+    expect(extractArea('C発電所', '日本')).toBe('その他')
   })
 })
 

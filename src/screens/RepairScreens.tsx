@@ -60,7 +60,7 @@ export function RepairDetailScreen({ repair, site, inspection, photos, onChange,
       <section className="panel">
         <header className="panel-header"><h2>指摘の内容</h2></header>
         <div className="repair-issue">
-          {issue && <p className="repair-issue-head">{issue.mark === '×' ? <VisualResultMark result="×" /> : <JudgementMark judgement={issue.mark} />}<strong>{issue.title}</strong>{issue.value && <span className="numeric text-fail">{issue.value}</span>}</p>}
+          {issue && <p className="repair-issue-head">{issue.mark === '×' || issue.mark === '△' ? <VisualResultMark result={issue.mark} /> : <JudgementMark judgement={issue.mark} />}<strong>{issue.title}</strong>{issue.value && <span className="numeric text-fail">{issue.value}</span>}</p>}
           {issue?.detail && <p>{issue.detail}</p>}
           {issue?.location && <p>異常箇所：{issue.location}</p>}
           {beforePhotos.length > 0 && <div className="repair-photos">{beforePhotos.map(photo => <figure key={photo.photoId}><img src={photo.url} alt={photo.photoType} /><figcaption>点検時：{photo.photoType}</figcaption></figure>)}</div>}

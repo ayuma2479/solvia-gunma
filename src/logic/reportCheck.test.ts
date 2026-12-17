@@ -32,7 +32,7 @@ describe('報告書チェック', () => {
     expect(checkReport(review, siteOf(review)).map(issue => issue.key)).toEqual(['summary', 'measurements', `photo:${review.attachments[0].attachmentId}`])
   })
   it('目視×に掲載写真がなければ指摘する', () => {
-    const review = { ...clean(), attachments: [], inspection: { ...ownerReview.inspection, visual: ownerReview.inspection.visual.map((entry, index) => index ? entry : { ...entry, result: '×' as const }) } }
+    const review = { ...clean(), attachments: [], inspection: { ...ownerReview.inspection, visual: ownerReview.inspection.visual.map(entry => entry.itemId === 'AR-01' ? { ...entry, result: '×' as const } : entry) } }
     expect(checkReport(review, siteOf(review))[0].key).toBe('missing-photo:AR-01')
   })
   it('承認には最新のチェック・担当者名・全体確認・指摘への対応が必要', async () => {

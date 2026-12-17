@@ -12,6 +12,6 @@ export function ReportReviewStatusChip({ status }: { status: ReportProgress }) {
 // 判定は紙の記録簿の判定印に相当。作業の状態（StatusChip）と見た目を分ける。
 export function JudgementMark({ judgement }: { judgement: Judgement }) { return <span className={`judgement judgement-${judgementClass[judgement]}`}>{judgement}</span> }
 
-const visualClass: Record<string, string> = { '○': 'ok', '×': 'fail', 該当なし: 'none' }
-// 目視の結果（○／×／該当なし）も判定印として同じ見た目で出す
-export function VisualResultMark({ result }: { result: VisualResult | '×' }) { return <span className={`judgement judgement-${result ? visualClass[result] : 'none'}`}>{result ?? '未判定'}</span> }
+const visualClass: Record<string, string> = { '○': 'ok', '△': 'caution', '×': 'fail', 該当なし: 'none' }
+// 目視の結果（○／△／×／該当なし）も判定印として同じ見た目で出す
+export function VisualResultMark({ result }: { result: VisualResult | '×' | '△' }) { return <span className={`judgement judgement-${result ? visualClass[result] : 'none'}`}>{result ?? '未判定'}</span> }

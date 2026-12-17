@@ -11,11 +11,16 @@ const previous = pastInspections(seed.inspections, current).at(-1)
 const filled = { ...applyScenario(current, site, previous), inspectedOn: '2026-10-28' }
 
 describe('報告書の文章', () => {
-  it('総合判定：目視20＋測定25のうち、要対応2件（絶縁抵抗の不適合とパネル割れ）', () => {
-    expect(overallCounts(filled)).toEqual({ total: 45, visualCount: 20, measurementCount: 25, needsAction: 2, caution: 0, ok: 43 })
+  it('総合判定：目視30（該当なし7件を除く）＋測定25のうち、要対応2件（絶縁抵抗の不適合とパネル割れ）', () => {
+    expect(overallCounts(filled)).toEqual({ total: 55, visualCount: 30, measurementCount: 25, needsAction: 2, caution: 0, ok: 53 })
+  })
+  it('目視の△は要確認に数え、指摘一覧にも含める', () => {
+    const withTriangle = { ...filled, visual: filled.visual.map(entry => entry.itemId === 'AR-08' ? { ...entry, result: '△' as const, comment: '一部鳥の糞による軽微な汚れ' } : entry) }
+    expect(overallCounts(withTriangle)).toEqual({ total: 55, visualCount: 30, measurementCount: 25, needsAction: 2, caution: 1, ok: 52 })
+    expect(reportIssues(withTriangle, site).find(issue => issue.key === 'AR-08')).toEqual({ key: 'AR-08', title: '影の影響', mark: '△', detail: '一部鳥の糞による軽微な汚れ', location: undefined })
   })
   it('総合所見は点検データから作る', () => {
-    expect(reportSummary(filled, site)).toBe('2026年10月28日、渋川市 第2太陽光発電所の定期点検（目視20項目・測定25項目）を実施しました。2件で対応が必要な状態を確認しました。内容とご提案は以下のとおりです。')
+    expect(reportSummary(filled, site)).toBe('2026年10月28日、渋川市 第2太陽光発電所の定期点検（目視30項目・測定25項目）を実施しました。2件で対応が必要な状態を確認しました。内容とご提案は以下のとおりです。')
   })
   it('指摘がなければ所見も変わる（固定文ではない）', () => {
     const clean = { ...filled, visual: filled.visual.map(entry => ({ ...entry, result: '○' as const })), measurements: filled.measurements.map(entry => ({ ...entry, judgement: '適合' as const })) }
@@ -44,7 +49,7 @@ describe('指摘の一覧', () => {
   it('測定の不適合と目視の×を、異常箇所と一緒に並べる', () => {
     expect(reportIssues(filled, site)).toEqual([
       { key: 'DC絶縁抵抗:PCS-2:PCS-2/回路2', title: 'PCS-2 回路2 絶縁抵抗（DC）', mark: '不適合', value: '0.3MΩ', detail: expect.stringMatching(/^基準0\.4MΩ以上/), location: 'アレイB 1段目5列目・PCS-2 回路2' },
-      { key: 'AR-01', title: 'モジュール表面の汚れ・破損', mark: '×', detail: 'アレイB 1段目5列目のモジュール表面ガラスに割れ', location: 'アレイB 1段目5列目・PCS-2 回路2' },
+      { key: 'AR-01', title: 'モジュール表面の汚れ及び破損', mark: '×', detail: 'アレイB 1段目5列目のモジュール表面ガラスに割れ', location: 'アレイB 1段目5列目・PCS-2 回路2' },
     ])
   })
 })

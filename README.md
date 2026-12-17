@@ -98,13 +98,14 @@ npm run test:flow -- http://localhost:8888   # netlify dev に対して実行す
 `.env.example` をひな形に、Netlifyの環境変数へ Builds と Functions のスコープで設定します。資格情報はNetlify Functionsの中だけで扱い、フロントへは渡しません。`VITE_` で始まる名前にしないでください。
 
 ```dotenv
-FUSIONSOLAR_BASE_URL=https://intl.fusionsolar.huawei.com
+FUSIONSOLAR_BASE_URL=https://jp5.fusionsolar.huawei.com
 FUSIONSOLAR_USERNAME=kauelu_api
 FUSIONSOLAR_SYSTEM_CODE=...
-FUSIONSOLAR_SITE_MAP=S-01=NE=1234567,S-05=NE=7654321
+# 任意：台帳IDと対応付ける場合のみ指定（未設定ならAPIアカウント上の全発電所を統合監視に表示）
+FUSIONSOLAR_SITE_MAP=
 ```
 
-`FUSIONSOLAR_SITE_MAP` は、SOLVIAの発電所IDとFusionSolarの `plantCode` の対応です。`plantCode` 自体が `NE=` を含むため、最初の `=` までを発電所IDとして読みます。
+`FUSIONSOLAR_SITE_MAP` は、SOLVIAの発電所IDとFusionSolarの `plantCode` の対応です（例：`S-01=NE=1234567`）。未設定のときは、APIアカウントに紐づくFusionSolar上の全発電所をそのまま統合監視に一覧表示します。`plantCode` 自体が `NE=` を含むため、最初の `=` までを発電所IDとして読みます。
 
 ### 取得の間隔と上限
 

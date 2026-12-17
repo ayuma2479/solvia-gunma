@@ -96,10 +96,10 @@ export function ReportScreen({ site, inspection, previous, photos, onChange, onR
         <ReportSection title="2. 目視点検結果">
           {visualCategories.map(category => <table key={category} className="report-table report-visual">
             <caption>{category}</caption>
-            <thead><tr><th colSpan={2}>項目</th><th>確認内容</th><th>判定</th><th>コメント</th></tr></thead>
+            <thead><tr><th colSpan={2}>項目</th><th>確認内容</th><th>判定</th><th>判定補足</th></tr></thead>
             <tbody>{visualItems.filter(item => item.category === category).map(item => {
               const entry = inspection.visual.find(visual => visual.itemId === item.itemId)
-              return <tr key={item.itemId} className={entry?.result === '×' ? 'is-不適合' : ''}><td className="report-icon"><VisualIcon icon={item.icon} size={20} /></td><td>{item.title}</td><td>{item.criterion}</td><td><VisualResultMark result={entry?.result ?? null} /></td><td>{entry?.comment || ''}</td></tr>
+              return <tr key={item.itemId} className={entry?.result === '×' ? 'is-不適合' : entry?.result === '△' ? 'is-要確認' : ''}><td className="report-icon"><VisualIcon icon={item.icon} size={20} /></td><td>{item.title}</td><td>{item.criterion}</td><td><VisualResultMark result={entry?.result ?? null} /></td><td>{entry?.comment || ''}</td></tr>
             })}</tbody>
           </table>)}
           {zone('visual')}

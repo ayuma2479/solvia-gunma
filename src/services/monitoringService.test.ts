@@ -64,4 +64,20 @@ describe('fetchSnapshot', () => {
     expect(snapshot.unavailableSiteIds).toEqual(siteIds)
     expect(snapshot.statuses.every(status => status.alert === null && status.outputKw === null)).toBe(true)
   })
+
+  it('取得元が発電所一覧（sites）を返したときは、その一覧と状態をそのまま使う', async () => {
+    const remote = [{ siteId: 'NE=1', name: '高崎市 発電所A', area: '高崎市', address: '群馬県高崎市', capacityKw: 49.5, monitoringSystem: 'FusionSolar' }]
+    const snapshot = await fetchSnapshot(sites, now, json({
+      configured: true,
+      source: 'FusionSolar',
+      fetchedAt: '2026-12-08T09:00:30.000Z',
+      sites: remote,
+      statuses: [{ siteId: 'NE=1', outputKw: null, level: '正常', alert: null, alertAt: null }],
+      warnings: [],
+    }))
+    expect(snapshot.live).toBe(true)
+    expect(snapshot.remoteSites).toEqual(remote)
+    expect(snapshot.statuses).toEqual([{ siteId: 'NE=1', outputKw: null, level: '正常', alert: null, alertAt: null }])
+    expect(snapshot.unavailableSiteIds).toEqual([])
+  })
 })

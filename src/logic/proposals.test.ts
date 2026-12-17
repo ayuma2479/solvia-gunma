@@ -13,15 +13,15 @@ const withRaw = (inspection: Inspection, key: string, raw: string): Inspection =
 
 describe('buildProposals', () => {
   it('ボルトの緩みは当日増し締め済みか次回作業かを選べる', () => {
-    const inspection = withVisual(current, 'AR-04', '')
+    const inspection = withVisual(current, 'AR-07', '')
     expect(buildProposals(inspection, site, previous)).toEqual(['架台ボルトに緩みを確認しました。次回作業で増し締めを行います。'])
     expect(buildProposals(inspection, site, previous, { boltTightenedOnSite: true })).toEqual(['架台ボルトに緩みを確認しました。当日増し締め済みです。'])
   })
   it('雑草・影は除草を提案する', () => {
-    expect(buildProposals(withVisual(current, 'AR-07', '南側に雑草'), site, previous)).toEqual(['発電に影響する雑草・影を確認しました。除草作業をご提案します。'])
+    expect(buildProposals(withVisual(current, 'AR-09', '南側に雑草'), site, previous)).toEqual(['発電に影響する雑草・影を確認しました。除草作業をご提案します。'])
   })
   it('テンプレートに当てはまらない目視×は項目とコメントから作る', () => {
-    expect(buildProposals(withVisual(current, 'JB-05', 'SPD表示窓が赤色。'), site, previous)).toEqual(['避雷素子（SPD）の劣化についてSPD表示窓が赤色。対応方法をご相談させてください。'])
+    expect(buildProposals(withVisual(current, 'JB-06', 'SPD表示窓が赤色。'), site, previous)).toEqual(['内部機器の脱落・損傷（SPD含む）についてSPD表示窓が赤色。対応方法をご相談させてください。'])
   })
   it('DC絶縁抵抗の要確認は前回値を添える', () => {
     const key = measurementKey('DC絶縁抵抗', 'PCS-2', 'PCS-2/回路2')
@@ -45,8 +45,8 @@ describe('同じ回路の目視×と絶縁抵抗の不適合', () => {
     expect(buildProposals(inspection, site, previous)).toEqual(['アレイB 1段目5列目のモジュールに割れを確認しました。同じ回路（PCS-2 回路2）の絶縁抵抗も0.3MΩ（基準0.4MΩ以上）に低下しており、割れた箇所からの浸水が原因と考えられます。該当モジュールの交換と、交換後の絶縁抵抗の再測定をご提案します。'])
   })
   it('パネル以外の目視×も、同じ回路なら補修→再測定の1本にまとめる', () => {
-    const inspection = withFinding(failing, 'AR-06', 'コネクタの被覆が裂けている', { arrayId: 'B', panels: [{ row: 1, col: 9 }], circuitId: 'PCS-2/回路2' })
-    expect(buildProposals(inspection, site, previous)).toEqual(['アレイB 1段目9列目の配線・コネクタの損傷についてコネクタの被覆が裂けている。同じ回路（PCS-2 回路2）の絶縁抵抗も0.3MΩ（基準0.4MΩ以上）に低下しており、関連が考えられます。該当箇所の補修と、補修後の絶縁抵抗の再測定をご提案します。'])
+    const inspection = withFinding(failing, 'AR-04', 'コネクタの被覆が裂けている', { arrayId: 'B', panels: [{ row: 1, col: 9 }], circuitId: 'PCS-2/回路2' })
+    expect(buildProposals(inspection, site, previous)).toEqual(['アレイB 1段目9列目の配線および電線管の損傷・劣化・断線についてコネクタの被覆が裂けている。同じ回路（PCS-2 回路2）の絶縁抵抗も0.3MΩ（基準0.4MΩ以上）に低下しており、関連が考えられます。該当箇所の補修と、補修後の絶縁抵抗の再測定をご提案します。'])
   })
   it('別の回路のパネル割れは別々のご提案にする', () => {
     const inspection = withFinding(failing, 'AR-01', '表面ガラスの割れ', { arrayId: 'A', panels: [{ row: 1, col: 2 }] })

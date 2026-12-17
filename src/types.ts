@@ -1,5 +1,5 @@
 export type Judgement = '適合' | '要確認' | '不適合' | '未入力'
-export type VisualResult = '○' | '×' | '該当なし' | null
+export type VisualResult = '○' | '△' | '×' | '該当なし' | null
 export type Weather = '晴れ' | '曇り' | '雨' | '雨上がり'
 
 export interface Site {
@@ -11,14 +11,14 @@ export interface Site {
   arrays: ArrayLayout[]
   groundingClass: 'D' | 'C'; groundingRelaxed: boolean
 }
-export type Area = '前橋市' | '渋川市' | '高崎市' | '伊勢崎市' | '沼田市'
+export type Area = '前橋市' | '渋川市' | '高崎市' | '伊勢崎市' | '沼田市' | (string & {})
 export interface Pcs { pcsId: string; maker: string; model: string; ratedKw: number; circuits: Circuit[]; gridType: '単相3線' | '三相3線' }
 // 1回路はアレイの連続した段（rows、1始まり）を担当する。seriesCount＝段数×列数。
 export interface Circuit { circuitId: string; seriesCount: number; arrayId: string; rows: number[] }
 export interface ArrayLayout { arrayId: string; label: string; rows: number; cols: number }
 
-export type VisualCategory = 'アレイ・架台' | '接続箱' | 'PCS' | 'その他'
-export interface VisualItemDef { itemId: string; category: VisualCategory; title: string; criterion: string; icon: string }
+export type VisualCategory = '周囲環境' | '太陽電池アレイ・基礎・架台' | '接続箱・集電箱' | 'パワコン（接続箱機能付き含）' | '遠隔監視' | 'その他'
+export interface VisualItemDef { itemId: string; category: VisualCategory; title: string; criterion: string; icon: string; defaultResult?: '○' | '該当なし' }
 export interface VisualEntry { itemId: string; result: VisualResult; comment: string; photoIds: string[] }
 
 export type MeasurementKind = 'DC開放電圧' | 'DC絶縁抵抗' | 'AC絶縁抵抗' | '系統電圧UO' | '系統電圧WO' | '接地抵抗_架台' | '接地抵抗_PCS'
@@ -65,10 +65,11 @@ export interface RepairCase {
 export type MonitoringLevel = '要対応' | '要確認' | '正常'
 // outputKw は、取得元が瞬時出力を返さないとき null。0で埋めると停止と見分けがつかなくなるため区別する。
 export interface MonitoringStatus { siteId: string; outputKw: number | null; level: MonitoringLevel; alert: string | null; alertAt: string | null }
+export interface MonitoringRemoteSite { siteId: string; name: string; area: Area; address: string; capacityKw: number; gridConnectedOn?: string; monitoringSystem: string }
 // live は実際の遠隔監視システムから取れた値かどうか。模擬データのときは source を null にして、
 // 画面に取得元の名前を出さない（AGENTS.md「デモの前提」）。
 // unavailableSiteIds は、接続はできたが値が取れなかった発電所。「アラーム無し」と区別して出す。
-export interface MonitoringSnapshot { source: string | null; live: boolean; fetchedAt: string; statuses: MonitoringStatus[]; warnings: string[]; unavailableSiteIds: string[] }
+export interface MonitoringSnapshot { source: string | null; live: boolean; fetchedAt: string; statuses: MonitoringStatus[]; warnings: string[]; unavailableSiteIds: string[]; remoteSites?: MonitoringRemoteSite[] }
 
 export interface InspectionPhoto {
   photoId: string

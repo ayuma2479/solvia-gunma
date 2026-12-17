@@ -32,7 +32,15 @@ await mkdir('artifacts', { recursive: true })
 const step = (number, title) => console.log(`${number}. ${title}`)
 const expectCount = async (locator, count, label) => { const actual = await locator.count(); if (actual !== count) throw new Error(`${label}: ${count}件のはずが${actual}件`) }
 const photo = { name: 'panel.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') }
-const visualIds = ['AR-01', 'AR-02', 'AR-03', 'AR-04', 'AR-05', 'AR-06', 'AR-07', 'JB-01', 'JB-02', 'JB-03', 'JB-04', 'JB-05', 'PC-01', 'PC-02', 'PC-03', 'PC-04', 'PC-05', 'OT-01', 'OT-02', 'OT-03']
+const visualIds = [
+  'EN-01', 'EN-02', 'EN-03', 'EN-04',
+  'AR-01', 'AR-02', 'AR-03', 'AR-04', 'AR-05', 'AR-06', 'AR-07', 'AR-08', 'AR-09', 'AR-10', 'AR-11',
+  'JB-01', 'JB-02', 'JB-03', 'JB-04', 'JB-05', 'JB-06', 'JB-07', 'JB-08',
+  'PC-01', 'PC-02', 'PC-03', 'PC-04', 'PC-05', 'PC-06', 'PC-07', 'PC-08', 'PC-09', 'PC-10', 'PC-11',
+  'RM-01', 'RM-02',
+  'OT-01',
+]
+const nonApplicableIds = new Set(['EN-04', 'AR-10', 'AR-11', 'JB-08', 'PC-11', 'RM-02', 'OT-01'])
 const insulationKey = 'DC絶縁抵抗:PCS-2:PCS-2/回路2'
 const sampleValue = key => key === insulationKey ? '0.3' : key.startsWith('DC開放電圧') ? '360' : key.startsWith('DC絶縁抵抗') ? '80' : key.startsWith('AC絶縁抵抗') ? '300' : key.startsWith('系統電圧') ? '102' : '20'
 const siteRow = name => page.getByTestId('schedule-row').filter({ hasText: name })
@@ -88,7 +96,7 @@ try {
     if (await mobile.getByTestId('fill-rest').count()) throw new Error('通常の共有URLに一括入力が出ている')
     await mobile.getByRole('button', { name: '晴れ', exact: true }).click()
     await mobile.getByTestId('start-inspection').click()
-    for (const id of visualIds) await mobile.getByTestId(`visual-${id}`).getByRole('radio', { name: id === 'AR-01' ? '×' : '○', exact: true }).click()
+    for (const id of visualIds) await mobile.getByTestId(`visual-${id}`).getByRole('radio', { name: id === 'AR-01' ? '×' : nonApplicableIds.has(id) ? '該当なし' : '○', exact: true }).click()
     const panelItem = mobile.getByTestId('visual-AR-01')
     await panelItem.locator('textarea').fill('アレイB 1段目5列目のモジュール表面ガラスに割れ')
     await mobile.getByTestId('photo-AR-01').setInputFiles(photo)
@@ -155,7 +163,7 @@ try {
   // 同じ回路・同じパネルの指摘（パネル割れと絶縁抵抗）は1枚のカードにまとまる
   await expectCount(report.getByTestId('report-finding'), 1, '異常箇所のカード')
   await report.getByTestId('report-finding').getByText('アレイB 1段目5列目・PCS-2 回路2', { exact: true }).waitFor()
-  await report.getByTestId('report-finding').getByRole('heading', { name: 'モジュール表面の汚れ・破損／PCS-2 回路2 絶縁抵抗（DC）' }).waitFor()
+  await report.getByTestId('report-finding').getByRole('heading', { name: 'モジュール表面の汚れ及び破損／PCS-2 回路2 絶縁抵抗（DC）' }).waitFor()
   const proposals = await report.getByTestId('report-proposals').textContent()
   if (!proposals?.includes('交換') || !proposals.includes('ご提案')) throw new Error(`交換のご提案がない：${proposals}`)
   const summary = await report.getByTestId('report-summary').textContent()
@@ -310,7 +318,7 @@ try {
   await page.getByTestId('review-pending').getByRole('button', { name: 'チェックする' }).click()
   await page.getByTestId('run-report-check').click()
   await page.getByTestId('review-check-issue').getByText('別の発電所の写真が掲載されています', { exact: true }).waitFor()
-  await page.getByRole('combobox', { name: 'モジュール表面の汚れ・破損の掲載写真' }).selectOption({ label: '前橋市 第4太陽光発電所・モジュール表面' })
+  await page.getByRole('combobox', { name: 'モジュール表面の汚れ及び破損の掲載写真' }).selectOption({ label: '前橋市 第4太陽光発電所・モジュール表面' })
   await page.getByTestId('run-report-check').click()
   await page.getByText('記載の不一致は見つかりませんでした', { exact: true }).waitFor()
   await page.getByRole('textbox', { name: '確認する担当者名' }).fill('報告書確認担当 B')

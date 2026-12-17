@@ -115,7 +115,7 @@ function FieldResult({ site, inspection }: { site: Site; inspection: Inspection 
       <div><span>要確認</span><strong>{counts.caution}</strong></div>
     </section>
     {issues.length ? <ul className="issue-list">{issues.map(issue => <li key={issue.key} data-testid="field-issue">
-      {issue.mark === '×' ? <VisualResultMark result="×" /> : <JudgementMark judgement={issue.mark} />}
+      {issue.mark === '×' || issue.mark === '△' ? <VisualResultMark result={issue.mark} /> : <JudgementMark judgement={issue.mark} />}
       <div><strong>{issue.title}{issue.value && <span className="numeric">{issue.value}</span>}</strong><p>{issue.detail}</p>{issue.location && <p className="issue-location">異常箇所：{issue.location}</p>}</div>
     </li>)}</ul> : <p className="panel-empty">今のところ指摘はありません。</p>}
   </section>

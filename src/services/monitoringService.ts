@@ -12,7 +12,7 @@
 
 import { useEffect, useState } from 'react'
 import { monitoringSnapshot } from '../mock/monitoring'
-import type { MonitoringSnapshot, MonitoringStatus, Site } from '../types'
+import type { MonitoringRemoteSite, MonitoringSnapshot, MonitoringStatus, Site } from '../types'
 
 // 取得間隔。FusionSolarの呼び出し回数が30分あたりの上限で数えられるため、これより短くしない。
 const REFRESH_MS = 30 * 60 * 1000
@@ -28,6 +28,7 @@ type Payload = {
   configured?: boolean
   source?: string
   fetchedAt?: string
+  sites?: MonitoringRemoteSite[]
   statuses?: MonitoringStatus[]
   warnings?: string[]
   error?: string
@@ -55,6 +56,18 @@ export async function fetchSnapshot(sites: Site[], now: Date, load: typeof fetch
   }
 
   const received = new Map((payload.statuses ?? []).map(status => [status.siteId, status]))
+  if (Array.isArray(payload.sites)) {
+    const remoteIds = payload.sites.map(site => site.siteId)
+    return {
+      source,
+      live: true,
+      fetchedAt,
+      remoteSites: payload.sites,
+      statuses: remoteIds.map(id => received.get(id) ?? unavailable(id)),
+      warnings: payload.warnings ?? [],
+      unavailableSiteIds: remoteIds.filter(id => !received.has(id)),
+    }
+  }
   return {
     source,
     live: true,

@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { JudgementMark, StatusChip } from '../../components/ui'
 import { VisualIcon } from '../../components/VisualIcon'
 import { measurementUnits, rainCaution } from '../../config/thresholds'
-import { visualCategories, visualItems } from '../../config/visualItems'
+import { arrayVisualCategory, visualCategories, visualItems } from '../../config/visualItems'
 import type { Checkpoint } from '../../logic/checkpoints'
 import { criterionText } from '../../logic/criteria'
 import { missingItems, type FieldStep } from '../../logic/fieldCheck'
@@ -18,7 +18,7 @@ import { FindingSheet, type FindingTarget } from './FindingSheet'
 import { PhotoCapture } from './PhotoCapture'
 
 const weathers: { value: Weather; icon: typeof Sun }[] = [{ value: '晴れ', icon: Sun }, { value: '曇り', icon: Cloud }, { value: '雨', icon: CloudRain }, { value: '雨上がり', icon: CloudDrizzle }]
-const results: Exclude<VisualResult, null>[] = ['○', '×', '該当なし']
+const results: Exclude<VisualResult, null>[] = ['○', '△', '×', '該当なし']
 const steps: { step: FieldStep; label: string }[] = [{ step: 'start', label: '開始' }, { step: 'visual', label: '目視' }, { step: 'measure', label: '測定' }, { step: 'check', label: '確認' }]
 // 絶縁抵抗は「∞」ボタンで上限超えを入れられる（数字キーボードでは∞・>が打てないため）
 const overRangeKinds = new Set(['DC絶縁抵抗', 'AC絶縁抵抗'])
@@ -85,14 +85,14 @@ export function FieldApp(props: FieldAppProps) {
           const entry = entries.visual.find(visual => visual.itemId === item.itemId)!
           const finding = findingFor(item.itemId)
           const update = (patch: Partial<typeof entry>) => change({ visual: entries.visual.map(visual => visual.itemId === item.itemId ? { ...visual, ...patch } : visual) })
-          return <article key={item.itemId} id={`visual:${item.itemId}`} className={`visual-item ${entry.result === '×' ? 'is-fail' : ''}`} data-testid={`visual-${item.itemId}`}>
+          return <article key={item.itemId} id={`visual:${item.itemId}`} className={`visual-item ${entry.result === '×' ? 'is-fail' : entry.result === '△' ? 'is-caution' : ''}`} data-testid={`visual-${item.itemId}`}>
             <div className="visual-item-head"><VisualIcon icon={item.icon} /><div><h3>{item.title}</h3><p>{item.criterion}</p>{checkpointFor(item.itemId).map(point => <StatusChip key={point.key} label="前回指摘あり" tone="amber" />)}</div></div>
-            <div className="result-buttons" role="radiogroup" aria-label={`${item.title}の判定`}>{results.map(result => <button key={result} role="radio" aria-checked={entry.result === result} className={`choice ${entry.result === result ? `is-active ${result === '×' ? 'is-fail' : ''}` : ''}`} onClick={() => update({ result })}>{result}</button>)}</div>
-            {entry.result === '×' && <div className="visual-fail">
-              <label className="field-label" htmlFor={`comment-${item.itemId}`}>どこが、どうなっているか（必須）</label>
+            <div className="result-buttons" role="radiogroup" aria-label={`${item.title}の判定`}>{results.map(result => <button key={result} role="radio" aria-checked={entry.result === result} className={`choice ${entry.result === result ? `is-active ${result === '×' ? 'is-fail' : result === '△' ? 'is-caution' : ''}` : ''}`} onClick={() => update({ result })}>{result}</button>)}</div>
+            {(entry.result === '×' || entry.result === '△') && <div className="visual-fail">
+              <label className="field-label" htmlFor={`comment-${item.itemId}`}>{entry.result === '×' ? 'どこが、どうなっているか（必須）' : '判定補足（任意）'}</label>
               <textarea id={`comment-${item.itemId}`} className="field-textarea" value={entry.comment} onChange={event => update({ comment: event.target.value })} />
-              <PhotoCapture label="写真" testId={`photo-${item.itemId}`} photos={photos.filter(photo => entry.photoIds.includes(photo.photoId))} onCapture={async file => { const photo = await upload(item.itemId, item.title)(file); change({ visual: entries.visual.map(visual => visual.itemId === item.itemId ? { ...visual, photoIds: [photo.photoId] } : visual) }) }} />
-              {item.category === 'アレイ・架台' && <FindingButton site={site} finding={finding} onOpen={() => setFindingTarget({ refKey: item.itemId, source: 'visual', title: item.title })} />}
+              <PhotoCapture label="写真" testId={`photo-${item.itemId}`} required={entry.result === '×'} photos={photos.filter(photo => entry.photoIds.includes(photo.photoId))} onCapture={async file => { const photo = await upload(item.itemId, item.title)(file); change({ visual: entries.visual.map(visual => visual.itemId === item.itemId ? { ...visual, photoIds: [photo.photoId] } : visual) }) }} />
+              {item.category === arrayVisualCategory && <FindingButton site={site} finding={finding} onOpen={() => setFindingTarget({ refKey: item.itemId, source: 'visual', title: item.title })} />}
             </div>}
           </article>
         })}
@@ -200,12 +200,14 @@ function MeasureField({ entry, criterion, previous, checkpoints, finding, site, 
 
 function SummaryList({ entries }: { entries: FieldEntries }) {
   const visualFail = entries.visual.filter(entry => entry.result === '×').length
+  const visualCaution = entries.visual.filter(entry => entry.result === '△').length
   const failed = entries.measurements.filter(entry => entry.judgement === '不適合').length
   const caution = entries.measurements.filter(entry => entry.judgement === '要確認').length
   const photoCount = new Set([...entries.visual.flatMap(entry => entry.photoIds), ...entries.findings.flatMap(finding => finding.photoIds)]).size
   return <dl className="field-summary">
     <div><dt>天候</dt><dd>{entries.weather}</dd></div>
     <div><dt>目視の指摘（×）</dt><dd className={visualFail ? 'text-fail' : ''}>{visualFail}件</dd></div>
+    <div><dt>目視の要確認（△）</dt><dd className={visualCaution ? 'text-caution' : ''}>{visualCaution}件</dd></div>
     <div><dt>測定の不適合</dt><dd className={failed ? 'text-fail' : ''}>{failed}件</dd></div>
     <div><dt>測定の要確認</dt><dd className={caution ? 'text-caution' : ''}>{caution}件</dd></div>
     <div><dt>異常箇所</dt><dd>{entries.findings.length}件</dd></div>

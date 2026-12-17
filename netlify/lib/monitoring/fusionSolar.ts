@@ -8,7 +8,7 @@
 // 呼び出し回数はAPIアカウント単位で制限される。アラーム取得は30分に「発電所数÷100（切り上げ）」回程度のため、
 // 取得間隔は30分を既定にする。秒単位の即時性は前提にしない。
 
-import { SourceError, type MonitoringLevel, type MonitoringSource, type SourceSnapshot, type SourceStatus } from './types'
+import { SourceError, type MonitoringLevel, type MonitoringSource, type SourceSite, type SourceSnapshot, type SourceStatus } from './types'
 
 export interface FusionSolarConfig {
   // 管理システムのドメイン（例 https://intl.fusionsolar.huawei.com）。末尾のスラッシュは付けても付けなくてもよい。
@@ -57,6 +57,20 @@ function describeFailure(failCode: number | null, message: string): SourceError 
 // アラームの重大度。FusionSolarの lev は 1=重大 2=重要 3=軽微 4=警告。
 const levelOf = (lev: number | null): MonitoringLevel => (lev === 1 || lev === 2 ? '要対応' : '要確認')
 
+type StationRow = { plantCode: string; name: string; address: string; capacityKw: number; gridConnectedOn?: string }
+
+// 所在地や発電所名から市区町村（または都道府県）を抜き出す。
+export function extractArea(name: string, address: string): string {
+  const withoutPref = address.replace(/^(?:北海道|(?:東京|京都|大阪)[都府]|.{2,3}県)/, '')
+  const fromAddr = withoutPref.match(/^(?:[^市区町村]+?郡)?([^0-9\s]+?[市区町村])/)
+  if (fromAddr?.[1]) return fromAddr[1]
+  const fromName = name.match(/^(?:北海道|(?:東京|京都|大阪)[都府]|.{2,3}県)?(?:[^市区町村\d\s]+?郡)?([^\d\s、,]+?[市区町村])/)
+  if (fromName?.[1]) return fromName[1]
+  const pref = address.match(/^(北海道|(?:東京|京都|大阪)[都府]|.{2,3}県)/)
+  if (pref?.[1]) return pref[1]
+  return 'その他'
+}
+
 export class FusionSolarSource implements MonitoringSource {
   readonly name = 'FusionSolar'
   private readonly baseUrl: string
@@ -102,21 +116,33 @@ export class FusionSolarSource implements MonitoringSource {
     throw failure
   }
 
-  // 発電所一覧。plantCode が実在するかの確認に使う。1ページ最大100件。
-  private async plantCodes(now: Date): Promise<Set<string>> {
-    const codes = new Set<string>()
+  // 発電所一覧。1ページ最大100件。
+  private async stations(now: Date): Promise<StationRow[]> {
+    const found: StationRow[] = []
+    const seen = new Set<string>()
     for (let pageNo = 1; pageNo <= 50; pageNo += 1) {
       const body = await this.call('/thirdData/stations', { pageNo }, now)
       const data = record(body.data)
       const rows = list(data?.list)
-      for (const row of rows) {
-        const code = text(record(row)?.plantCode)
-        if (code) codes.add(code)
+      for (const raw of rows) {
+        const row = record(raw)
+        const plantCode = text(row?.plantCode)
+        if (!plantCode || seen.has(plantCode)) continue
+        seen.add(plantCode)
+        const rawDate = text(row?.gridConnectionDate)
+        const dateMatch = rawDate.match(/^\d{4}-\d{2}-\d{2}/)
+        found.push({
+          plantCode,
+          name: text(row?.plantName) || plantCode,
+          address: text(row?.plantAddress),
+          capacityKw: num(row?.capacity) ?? 0,
+          ...(dateMatch ? { gridConnectedOn: dateMatch[0] } : {}),
+        })
       }
       const pageCount = num(data?.pageCount) ?? 1
       if (rows.length === 0 || pageNo >= pageCount) break
     }
-    return codes
+    return found
   }
 
   private async alarms(codes: string[], now: Date): Promise<Map<string, SourceStatus>> {
@@ -158,6 +184,30 @@ export class FusionSolarSource implements MonitoringSource {
 
   async snapshot(siteIds: string[], now: Date): Promise<SourceSnapshot> {
     const warnings: string[] = []
+    const hasSiteMap = Object.keys(this.config.siteMap).length > 0
+
+    // FUSIONSOLAR_SITE_MAP が未指定のときは、APIアカウントに紐づく全発電所をそのまま一覧として返す。
+    if (!hasSiteMap) {
+      const plants = await this.stations(now)
+      const byCode = plants.length > 0 ? await this.alarms(plants.map(plant => plant.plantCode), now) : new Map<string, SourceStatus>()
+      const sites: SourceSite[] = plants.map(plant => ({
+        siteId: plant.plantCode,
+        name: plant.name,
+        area: extractArea(plant.name, plant.address),
+        address: plant.address && plant.address !== '日本' ? plant.address : '所在地未登録',
+        capacityKw: plant.capacityKw,
+        ...(plant.gridConnectedOn ? { gridConnectedOn: plant.gridConnectedOn } : {}),
+        monitoringSystem: this.name,
+      }))
+      const statuses = plants.map<SourceStatus>(plant => {
+        const alarm = byCode.get(plant.plantCode)
+        return alarm
+          ? { ...alarm, siteId: plant.plantCode }
+          : { siteId: plant.plantCode, outputKw: null, level: '正常', alert: null, alertAt: null }
+      })
+      return { source: this.name, fetchedAt: now.toISOString(), sites, statuses, warnings }
+    }
+
     const mapped = siteIds.filter(siteId => this.config.siteMap[siteId])
     const unmapped = siteIds.filter(siteId => !this.config.siteMap[siteId])
     if (unmapped.length) warnings.push(`FusionSolarの発電所IDが未設定です：${unmapped.join('、')}`)
@@ -166,7 +216,7 @@ export class FusionSolarSource implements MonitoringSource {
       return { source: this.name, fetchedAt: now.toISOString(), statuses: [], warnings }
     }
 
-    const known = await this.plantCodes(now)
+    const known = new Set((await this.stations(now)).map(plant => plant.plantCode))
     const live = mapped.filter(siteId => known.has(this.config.siteMap[siteId]))
     const missing = mapped.filter(siteId => !known.has(this.config.siteMap[siteId]))
     if (missing.length) warnings.push(`FusionSolarの発電所一覧に見つかりません：${missing.join('、')}`)

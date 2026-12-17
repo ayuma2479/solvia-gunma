@@ -12,15 +12,17 @@ const current = seed.inspections.find(item => item.siteId === demoSiteId && item
 const previous = pastInspections(seed.inspections, current).at(-1)
 
 describe('入力漏れチェック', () => {
-  it('何も入れていなければ、天候・目視20項目・測定25欄がすべて漏れになる', () => {
+  it('何も入れていなければ、天候・目視37項目・測定25欄がすべて漏れになる', () => {
     const missing = missingItems(current)
     expect(missing[0]).toMatchObject({ step: 'start', title: '天候' })
-    expect(missing.filter(item => item.step === 'visual')).toHaveLength(20)
+    expect(missing.filter(item => item.step === 'visual')).toHaveLength(37)
     expect(missing.filter(item => item.step === 'measure')).toHaveLength(25)
   })
-  it('デモ入力（写真付き）なら漏れはない', () => {
+  it('デモ入力（写真付き）なら漏れはない。△は補足や写真がなくても提出できる', () => {
     const filled = applyScenario(current, site, previous)
     expect(missingItems(filled)).toEqual([])
+    const withTriangle = { ...filled, visual: filled.visual.map(entry => entry.itemId === 'AR-08' ? { ...entry, result: '△' as const, comment: '', photoIds: [] } : entry) }
+    expect(missingItems(withTriangle)).toEqual([])
   })
   it('×なのにコメント・写真がないものを挙げる', () => {
     const filled = applyScenario(current, site, previous)

@@ -4,13 +4,14 @@ import { formatDate } from './format'
 import { circuitLabel, measurementTitle, measurementValue, panelLocation } from './labels'
 import { buildProposals, type ProposalOptions } from './proposals'
 
-// 総合判定の件数。要対応＝測定の不適合＋目視の×、要確認＝測定の要確認。該当なしの目視は数えない。
+// 総合判定の件数。要対応＝測定の不適合＋目視の×、要確認＝測定の要確認＋目視の△。該当なしの目視は数えない。
 export function overallCounts(inspection: Inspection) {
   const visual = inspection.visual.filter(entry => entry.result && entry.result !== '該当なし')
   const measured = inspection.measurements.filter(entry => entry.judgement !== '未入力')
   const visualFail = visual.filter(entry => entry.result === '×').length
+  const visualCaution = visual.filter(entry => entry.result === '△').length
   const measurementFail = measured.filter(entry => entry.judgement === '不適合').length
-  const caution = measured.filter(entry => entry.judgement === '要確認').length
+  const caution = measured.filter(entry => entry.judgement === '要確認').length + visualCaution
   const total = visual.length + measured.length
   return { total, visualCount: visual.length, measurementCount: measured.length, needsAction: visualFail + measurementFail, caution, ok: total - visualFail - measurementFail - caution }
 }
@@ -39,9 +40,9 @@ export function defaultReportLayout(inspection: Inspection, photos: InspectionPh
   return inspectionPhotos(inspection, photos).map(photo => ({ photoId: photo.photoId, zone: findingPhotoIds.has(photo.photoId) ? 'findings' : 'ledger' }))
 }
 
-export type ReportIssue = { key: string; title: string; mark: Judgement | '×'; value?: string; detail: string; location?: string }
+export type ReportIssue = { key: string; title: string; mark: Judgement | '×' | '△'; value?: string; detail: string; location?: string }
 
-// 指摘の一覧（測定の不適合→目視の×→測定の要確認）。異常箇所を指定していれば場所を添える。
+// 指摘の一覧（測定の不適合→目視の×→測定の要確認→目視の△）。異常箇所を指定していれば場所を添える。
 export function reportIssues(inspection: Inspection, site: Site): ReportIssue[] {
   const locationOf = (refKey: string) => {
     const finding = inspection.findings.find(item => item.refKey === refKey)
@@ -49,8 +50,8 @@ export function reportIssues(inspection: Inspection, site: Site): ReportIssue[] 
     return [panelLocation(site, finding.arrayId, finding.panels), finding.circuitId && circuitLabel(finding.circuitId)].filter(Boolean).join('・') || undefined
   }
   const measurement = (judgement: Judgement) => inspection.measurements.filter(entry => entry.judgement === judgement).map(entry => ({ key: entry.key, title: measurementTitle(entry), mark: judgement, value: measurementValue(entry), detail: entry.reason, location: locationOf(entry.key) }))
-  const visual = inspection.visual.filter(entry => entry.result === '×').map(entry => ({ key: entry.itemId, title: visualItems.find(item => item.itemId === entry.itemId)?.title ?? entry.itemId, mark: '×' as const, detail: entry.comment, location: locationOf(entry.itemId) }))
-  return [...measurement('不適合'), ...visual, ...measurement('要確認')]
+  const visual = (mark: '×' | '△') => inspection.visual.filter(entry => entry.result === mark).map(entry => ({ key: entry.itemId, title: visualItems.find(item => item.itemId === entry.itemId)?.title ?? entry.itemId, mark, detail: entry.comment || (mark === '△' ? '一部改善・経過観察が望ましい状態' : ''), location: locationOf(entry.itemId) }))
+  return [...measurement('不適合'), ...visual('×'), ...measurement('要確認'), ...visual('△')]
 }
 
 // 報告書の「異常箇所の詳細」：同じ回路・同じパネル位置の指摘（例：パネル割れと絶縁抵抗の不適合）は1枚のカードにまとめる
