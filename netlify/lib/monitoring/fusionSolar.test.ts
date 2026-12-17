@@ -19,7 +19,7 @@ const ok = (body: unknown, headers: Record<string, string> = {}) =>
 type Call = { url: string; body: unknown; token?: string }
 
 // 既定の筋書き：S-05 に重大アラーム1件、S-08 は復旧済みのみ。
-function stub(overrides: { login?: () => Response; stations?: () => Response; alarms?: () => Response } = {}) {
+function stub(overrides: { login?: () => Response; stations?: () => Response; alarms?: () => Response; kpis?: () => Response } = {}) {
   const calls: Call[] = []
   const fetchImpl = async (url: string, init?: { headers?: Record<string, string>; body?: string }) => {
     calls.push({ url, body: init?.body ? JSON.parse(init.body) : null, token: init?.headers?.['XSRF-TOKEN'] })
@@ -38,6 +38,15 @@ function stub(overrides: { login?: () => Response; stations?: () => Response; al
         ],
       })
     }
+    if (url.endsWith('/thirdData/getStationRealKpi')) {
+      return overrides.kpis?.() ?? ok({
+        success: true,
+        data: [
+          { stationCode: 'NE=DEMO05', dataItemMap: { day_power: 12.4, month_power: 1850.5, real_health_state: 2 } },
+          { stationCode: 'NE=DEMO08', dataItemMap: { day_power: 34.8, month_power: 2410.2, real_health_state: 3 } },
+        ],
+      })
+    }
     throw new Error('想定外の呼び出し: ' + url)
   }
   return { calls, fetchImpl }
@@ -51,8 +60,8 @@ describe('FusionSolarSource', () => {
     expect(snapshot.source).toBe('FusionSolar')
     expect(snapshot.fetchedAt).toBe(now.toISOString())
     expect(snapshot.statuses).toEqual([
-      { siteId: 'S-05', outputKw: null, level: '要対応', alert: 'PCS-4 停止（系統過電圧）', alertAt: '2026-12-08T08:18:00.000Z' },
-      { siteId: 'S-08', outputKw: null, level: '正常', alert: null, alertAt: null },
+      { siteId: 'S-05', outputKw: null, dayKwh: 12.4, monthKwh: 1850.5, level: '要対応', alert: 'PCS-4 停止（系統過電圧）', alertAt: '2026-12-08T08:18:00.000Z' },
+      { siteId: 'S-08', outputKw: null, dayKwh: 34.8, monthKwh: 2410.2, level: '正常', alert: null, alertAt: null },
     ])
 
     // 手順書どおりのパラメータ名で呼ぶ（username / password は誤り）。
@@ -86,7 +95,7 @@ describe('FusionSolarSource', () => {
   it('復旧済み（status 2）のアラームは候補にしない', async () => {
     const { fetchImpl } = stub()
     const snapshot = await new FusionSolarSource(config, fetchImpl).snapshot(['S-08'], now)
-    expect(snapshot.statuses).toEqual([{ siteId: 'S-08', outputKw: null, level: '正常', alert: null, alertAt: null }])
+    expect(snapshot.statuses).toEqual([{ siteId: 'S-08', outputKw: null, dayKwh: 34.8, monthKwh: 2410.2, level: '正常', alert: null, alertAt: null }])
   })
 
   it('同じ発電所に複数あるときは重いアラームを採る', async () => {
@@ -169,15 +178,15 @@ describe('FusionSolarSource', () => {
       }),
     })
     const snapshot = await new FusionSolarSource({ ...config, siteMap: {} }, fetchImpl).snapshot(['S-05'], now)
-    expect(calls).toHaveLength(3)
+    expect(calls).toHaveLength(4)
     expect(snapshot.warnings).toEqual([])
     expect(snapshot.sites).toEqual([
       { siteId: 'NE=DEMO05', name: '高崎市 第5発電所', area: '高崎市', address: '群馬県高崎市新保町', capacityKw: 49.5, gridConnectedOn: '2021-11-24', monitoringSystem: 'FusionSolar' },
       { siteId: 'NE=DEMO08', name: '甘楽発電所', area: 'その他', address: '所在地未登録', capacityKw: 49, gridConnectedOn: '2020-11-18', monitoringSystem: 'FusionSolar' },
     ])
     expect(snapshot.statuses).toEqual([
-      { siteId: 'NE=DEMO05', outputKw: null, level: '要対応', alert: 'PCS-4 停止（系統過電圧）', alertAt: '2026-12-08T08:18:00.000Z' },
-      { siteId: 'NE=DEMO08', outputKw: null, level: '正常', alert: null, alertAt: null },
+      { siteId: 'NE=DEMO05', outputKw: null, dayKwh: 12.4, monthKwh: 1850.5, level: '要対応', alert: 'PCS-4 停止（系統過電圧）', alertAt: '2026-12-08T08:18:00.000Z' },
+      { siteId: 'NE=DEMO08', outputKw: null, dayKwh: 34.8, monthKwh: 2410.2, level: '正常', alert: null, alertAt: null },
     ])
   })
 

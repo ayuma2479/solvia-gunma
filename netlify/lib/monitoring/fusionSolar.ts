@@ -58,6 +58,7 @@ function describeFailure(failCode: number | null, message: string): SourceError 
 const levelOf = (lev: number | null): MonitoringLevel => (lev === 1 || lev === 2 ? '要対応' : '要確認')
 
 type StationRow = { plantCode: string; name: string; address: string; capacityKw: number; gridConnectedOn?: string }
+type StationKpi = { dayKwh: number | null; monthKwh: number | null; healthState: number | null }
 
 // 所在地や発電所名から市区町村（または都道府県）を抜き出す。
 export function extractArea(name: string, address: string): string {
@@ -182,6 +183,37 @@ export class FusionSolarSource implements MonitoringSource {
     return found
   }
 
+  // 発電所ごとのリアルタイム発電量（当日・当月kWh）と稼働状態（1=通信断, 2=故障, 3=正常）。
+  private async realKpis(codes: string[], now: Date): Promise<Map<string, StationKpi>> {
+    const found = new Map<string, StationKpi>()
+    for (let index = 0; index < codes.length; index += CHUNK) {
+      const chunk = codes.slice(index, index + CHUNK)
+      const body = await this.call('/thirdData/getStationRealKpi', { stationCodes: chunk.join(',') }, now)
+      for (const raw of list(body.data)) {
+        const row = record(raw)
+        const code = text(row?.stationCode)
+        const map = record(row?.dataItemMap)
+        if (!code || !map) continue
+        found.set(code, {
+          dayKwh: num(map.day_power),
+          monthKwh: num(map.month_power),
+          healthState: num(map.real_health_state),
+        })
+      }
+    }
+    return found
+  }
+
+  private buildStatus(siteId: string, code: string, byCode: Map<string, SourceStatus>, kpis: Map<string, StationKpi>): SourceStatus {
+    const alarm = byCode.get(code)
+    const kpi = kpis.get(code)
+    const power = kpi ? { dayKwh: kpi.dayKwh, monthKwh: kpi.monthKwh } : {}
+    if (alarm) return { ...alarm, ...power, siteId }
+    if (kpi?.healthState === 2) return { siteId, outputKw: null, ...power, level: '要対応', alert: '設備異常（FusionSolar状態検知）', alertAt: null }
+    if (kpi?.healthState === 1) return { siteId, outputKw: null, ...power, level: '要確認', alert: '通信断（FusionSolar状態検知）', alertAt: null }
+    return { siteId, outputKw: null, ...power, level: '正常', alert: null, alertAt: null }
+  }
+
   async snapshot(siteIds: string[], now: Date): Promise<SourceSnapshot> {
     const warnings: string[] = []
     const hasSiteMap = Object.keys(this.config.siteMap).length > 0
@@ -189,7 +221,9 @@ export class FusionSolarSource implements MonitoringSource {
     // FUSIONSOLAR_SITE_MAP が未指定のときは、APIアカウントに紐づく全発電所をそのまま一覧として返す。
     if (!hasSiteMap) {
       const plants = await this.stations(now)
-      const byCode = plants.length > 0 ? await this.alarms(plants.map(plant => plant.plantCode), now) : new Map<string, SourceStatus>()
+      const codes = plants.map(plant => plant.plantCode)
+      const byCode = codes.length > 0 ? await this.alarms(codes, now) : new Map<string, SourceStatus>()
+      const kpis = codes.length > 0 ? await this.realKpis(codes, now) : new Map<string, StationKpi>()
       const sites: SourceSite[] = plants.map(plant => ({
         siteId: plant.plantCode,
         name: plant.name,
@@ -199,12 +233,7 @@ export class FusionSolarSource implements MonitoringSource {
         ...(plant.gridConnectedOn ? { gridConnectedOn: plant.gridConnectedOn } : {}),
         monitoringSystem: this.name,
       }))
-      const statuses = plants.map<SourceStatus>(plant => {
-        const alarm = byCode.get(plant.plantCode)
-        return alarm
-          ? { ...alarm, siteId: plant.plantCode }
-          : { siteId: plant.plantCode, outputKw: null, level: '正常', alert: null, alertAt: null }
-      })
+      const statuses = plants.map<SourceStatus>(plant => this.buildStatus(plant.plantCode, plant.plantCode, byCode, kpis))
       return { source: this.name, fetchedAt: now.toISOString(), sites, statuses, warnings }
     }
 
@@ -221,17 +250,11 @@ export class FusionSolarSource implements MonitoringSource {
     const missing = mapped.filter(siteId => !known.has(this.config.siteMap[siteId]))
     if (missing.length) warnings.push(`FusionSolarの発電所一覧に見つかりません：${missing.join('、')}`)
 
-    const byCode = await this.alarms(live.map(siteId => this.config.siteMap[siteId]), now)
-    const statuses = live.map<SourceStatus>(siteId => {
-      const alarm = byCode.get(this.config.siteMap[siteId])
-      return alarm
-        ? { ...alarm, siteId }
-        : { siteId, outputKw: null, level: '正常', alert: null, alertAt: null }
-    })
+    const liveCodes = live.map(siteId => this.config.siteMap[siteId])
+    const byCode = liveCodes.length > 0 ? await this.alarms(liveCodes, now) : new Map<string, SourceStatus>()
+    const kpis = liveCodes.length > 0 ? await this.realKpis(liveCodes, now) : new Map<string, StationKpi>()
+    const statuses = live.map<SourceStatus>(siteId => this.buildStatus(siteId, this.config.siteMap[siteId], byCode, kpis))
 
-    // 瞬時出力は発電所単位のリアルタイムKPIに含まれない（日積算の電力量しか返らない）。
-    // 仕様として常に取れないものなので、警告には出さず、出力欄の「—」で伝える。
-    // 毎回出る警告は読み飛ばされ、本当の失敗が埋もれる。
     return { source: this.name, fetchedAt: now.toISOString(), statuses, warnings }
   }
 }

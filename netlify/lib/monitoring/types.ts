@@ -9,6 +9,9 @@ export interface SourceStatus {
   siteId: string
   // 瞬時出力(kW)。取得元が返さないときは null にして画面に「—」を出す。0では埋めない（停止と見分けがつかなくなる）。
   outputKw: number | null
+  // 当日・当月の積算発電量(kWh)。発電所単位のリアルタイムKPIで取得できる場合に入れる。
+  dayKwh?: number | null
+  monthKwh?: number | null
   level: MonitoringLevel
   alert: string | null
   alertAt: string | null

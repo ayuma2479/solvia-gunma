@@ -64,7 +64,7 @@ export interface RepairCase {
 
 export type MonitoringLevel = '要対応' | '要確認' | '正常'
 // outputKw は、取得元が瞬時出力を返さないとき null。0で埋めると停止と見分けがつかなくなるため区別する。
-export interface MonitoringStatus { siteId: string; outputKw: number | null; level: MonitoringLevel; alert: string | null; alertAt: string | null }
+export interface MonitoringStatus { siteId: string; outputKw: number | null; dayKwh?: number | null; monthKwh?: number | null; level: MonitoringLevel; alert: string | null; alertAt: string | null }
 export interface MonitoringRemoteSite { siteId: string; name: string; area: Area; address: string; capacityKw: number; gridConnectedOn?: string; monitoringSystem: string }
 // live は実際の遠隔監視システムから取れた値かどうか。模擬データのときは source を null にして、
 // 画面に取得元の名前を出さない（AGENTS.md「デモの前提」）。

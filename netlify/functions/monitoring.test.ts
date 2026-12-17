@@ -24,6 +24,9 @@ function stubFusionSolar() {
     if (input.endsWith('/thirdData/getAlarmList')) {
       return ok({ success: true, data: [{ stationCode: 'NE=DEMO05', alarmName: 'PCS停止', lev: 1, status: 1, raiseTime: Date.now() - 600_000 }] })
     }
+    if (input.endsWith('/thirdData/getStationRealKpi')) {
+      return ok({ success: true, data: [{ stationCode: 'NE=DEMO05', dataItemMap: { day_power: 15.2, month_power: 1920.4, real_health_state: 2 } }] })
+    }
     throw new Error('想定外の呼び出し: ' + input)
   })
   vi.stubGlobal('fetch', fetchImpl)
@@ -64,7 +67,7 @@ describe('monitoring function', () => {
 
     expect(body.configured).toBe(true)
     expect(body.source).toBe('FusionSolar')
-    expect(body.statuses).toEqual([{ siteId: 'S-05', outputKw: null, level: '要対応', alert: 'PCS停止', alertAt: expect.any(String) }])
+    expect(body.statuses).toEqual([{ siteId: 'S-05', outputKw: null, dayKwh: 15.2, monthKwh: 1920.4, level: '要対応', alert: 'PCS停止', alertAt: expect.any(String) }])
     expect(body.warnings).toContain('FusionSolarの発電所IDが未設定です：S-01')
     expect(fetchImpl).toHaveBeenCalled()
 
