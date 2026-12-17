@@ -81,12 +81,12 @@ export function KarteScreen({ sites, site, inspections, repairCases, incidents, 
     <div className="karte-columns">
       <section className="panel">
         <header className="panel-header"><h2>点検履歴</h2><span className="panel-count">{siteInspections.length}件</span></header>
-        <ul className="history-list">{siteInspections.map(inspection => <li key={inspection.inspectionId}>
+        {siteInspections.length ? <ul className="history-list">{siteInspections.map(inspection => <li key={inspection.inspectionId}>
           <span className="numeric">{formatDate(dateOf(inspection))}</span>
           <InspectionStatusChip status={inspection.status} />
           <span className="text-muted">{recordedStatuses.includes(inspection.status) ? `${inspection.weather ?? ''}・指摘${findingCount(inspection)}件` : '予定'}</span>
           {inspection.kind === '駆けつけ点検' && <small>駆けつけ点検</small>}<button className="link-button" onClick={() => onOpenInspection(inspection.inspectionId)}>開く</button>
-        </li>)}</ul>
+        </li>)}</ul> : <p className="panel-empty">点検の記録はありません。</p>}
       </section>
       <section className="panel">
         <header className="panel-header"><h2>修繕履歴</h2><span className="panel-count">{repairs.length}件</span></header>

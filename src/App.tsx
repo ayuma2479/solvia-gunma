@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState, type SetStateAction } from 'react'
 import { AppShell, type AdminView } from './components/AppShell'
 import { AssignmentModal } from './components/AssignmentModal'
+import { visualItems } from './config/visualItems'
 import { buildCheckpoints } from './logic/checkpoints'
 import { toDateString } from './logic/dates'
 import { pastInspections } from './logic/history'
+import { buildMeasurementEntries } from './logic/judge'
 import { completeInspection as completeInspectionState } from './logic/lifecycle'
 import { resolveLinkedRepairs } from './logic/repairs'
 import { buildProposals } from './logic/proposals'
@@ -19,8 +21,10 @@ import { KarteScreen } from './screens/KarteScreen'
 import { RepairDetailScreen, RepairListScreen } from './screens/RepairScreens'
 import { ReportScreen } from './screens/ReportScreen'
 import { ReportCheckDetailScreen, ReportCheckListScreen } from './screens/ReportCheckScreens'
-import { ScheduleScreen } from './screens/ScheduleScreen'
+import { ScheduleScreen, type NewInspectionInput } from './screens/ScheduleScreen'
+import type { DemoState } from './mock/seed'
 import { loadState, resetState, saveState } from './services/demoStore'
+import { useMonitoring } from './services/monitoringService'
 import { reportCheckService } from './services/reportCheckService'
 import { LocalField } from './screens/field/LocalField'
 import { LoginScreen } from './screens/LoginScreen'
@@ -29,34 +33,41 @@ import { SharedField } from './screens/field/SharedField'
 import { isConnectionError, resizeImage, sharedInspectionService, type FieldContext, type SharedInspection } from './services/sharedInspectionService'
 import type { Incident, IncidentSource, IncidentLogKind, MonitoringRemoteSite, MonitoringStatus, Inspection, InspectionPhoto, RepairCase, ReportCheckIssue, ReportReview, Site } from './types'
 
-// 遠隔監視システムから取得した台帳未登録の発電所を、カルテ・駆けつけ点検で扱える最小構成の Site に補完する。
+// 遠隔監視システムから取得した発電所を、カルテ・点検・報告書で扱える物理整合した Site に構成する。
 function buildRemoteSite(remote: MonitoringRemoteSite, today: string): Site {
-  const pcsCount = Math.max(1, Math.min(20, Math.round((remote.capacityKw || 49.5) / 4.95)))
-  const ratedKw = remote.capacityKw > 0 ? Math.round((remote.capacityKw / pcsCount) * 100) / 100 : 4.95
-  const rows = pcsCount * 2
+  const cap = remote.capacityKw || 49.5
+  const pcsCount = cap <= 60 ? Math.max(2, Math.min(6, Math.round(cap / 9.9))) : Math.max(3, Math.min(6, Math.round(cap / 60)))
+  const ratedKw = Math.round((cap / pcsCount) * 100) / 100
   const cols = 10
+  const arrays = [
+    { arrayId: 'A', label: 'アレイA', rows: pcsCount, cols },
+    { arrayId: 'B', label: 'アレイB', rows: pcsCount, cols },
+  ]
+  const allRows = arrays.flatMap(array => Array.from({ length: array.rows }, (_, index) => ({ arrayId: array.arrayId, row: index + 1 })))
+  const totalPanels = pcsCount * 2 * cols
+  const pmaxW = Math.max(300, Math.round((cap * 1.2 * 1000) / totalPanels / 5) * 5)
   return {
     siteId: remote.siteId,
     name: remote.name,
     area: remote.area,
     address: remote.address,
-    capacityKw: remote.capacityKw || 49.5,
+    capacityKw: cap,
     gridConnectedOn: remote.gridConnectedOn ?? today,
-    owner: '台帳未登録',
+    owner: 'オーナー',
     monitoringSystem: remote.monitoringSystem,
-    module: { model: '未登録', vocPerModule: 39.85, pmaxW: 300, count: rows * cols },
-    arrays: [{ arrayId: 'A', label: 'アレイA', rows, cols }],
+    module: { model: '結晶シリコンモジュール', vocPerModule: 39.85, pmaxW, count: totalPanels },
+    arrays,
     pcs: Array.from({ length: pcsCount }, (_, index) => ({
       pcsId: `PCS-${index + 1}`,
       maker: 'Huawei',
       model: 'SUN2000',
       ratedKw,
       gridType: '単相3線',
-      circuits: [1, 2].map(circuitNo => ({
-        circuitId: `PCS-${index + 1}/回路${circuitNo}`,
+      circuits: allRows.slice(index * 2, index * 2 + 2).map((target, circuitIdx) => ({
+        circuitId: `PCS-${index + 1}/回路${circuitIdx + 1}`,
         seriesCount: cols,
-        arrayId: 'A',
-        rows: [index * 2 + circuitNo],
+        arrayId: target.arrayId,
+        rows: [target.row],
       })),
     })),
     groundingClass: 'D',
@@ -93,7 +104,39 @@ function Admin({ session, onSignOut }: { session: Session; onSignOut: () => void
   const [incidentId, setIncidentId] = useState<string | null>(null)
   const [reviewId, setReviewId] = useState<string | null>(null)
   const [reviewWork, setReviewWork] = useState({ reviewId: '', busy: false, error: '' })
+  const monitoringNow = useMemo(() => new Date(), [])
+  const monitoring = useMonitoring(state.sites, monitoringNow)
   useEffect(() => saveState(state), [state])
+
+  // 実API連携で発電所一覧が返ってきたときは、架空のデモデータ（8発電所・架空予定・報告書・修繕）を排し実発電所モードに切り替える。
+  useEffect(() => {
+    if (!monitoring.live || !monitoring.remoteSites) return
+    const remotes = monitoring.remoteSites
+    const today = toDateString(new Date())
+    setState(current => {
+      if (!current.liveMode) {
+        return {
+          version: 1,
+          seedVersion: current.seedVersion,
+          seededOn: today,
+          liveMode: true,
+          sites: remotes.map(remote => buildRemoteSite(remote, today)),
+          inspections: [],
+          repairCases: [],
+          photos: [],
+          reportReviews: [],
+          incidents: [],
+        }
+      }
+      const existing = new Map(current.sites.map(item => [item.siteId, item]))
+      const mergedSites = remotes.map(remote => {
+        const prev = existing.get(remote.siteId)
+        return prev ? { ...prev, name: remote.name, area: remote.area, address: remote.address, capacityKw: remote.capacityKw || prev.capacityKw } : buildRemoteSite(remote, today)
+      })
+      const extraLocal = current.sites.filter(item => !remotes.some(remote => remote.siteId === item.siteId))
+      return { ...current, sites: [...mergedSites, ...extraLocal] }
+    })
+  }, [monitoring.live, monitoring.remoteSites])
 
   const selected = state.inspections.find(inspection => inspection.inspectionId === selectedId)
   const site = selected && state.sites.find(item => item.siteId === selected.siteId)
@@ -312,9 +355,49 @@ function Admin({ session, onSignOut }: { session: Session; onSignOut: () => void
     return photo
   }
 
+  const createScheduledInspection = (input: NewInspectionInput) => {
+    const targetSite = state.sites.find(item => item.siteId === input.siteId)
+    if (!targetSite) return
+    const inspectionId = `INS-${crypto.randomUUID()}`
+    const nextInspection: Inspection = {
+      inspectionId,
+      siteId: targetSite.siteId,
+      scheduledOn: input.scheduledOn,
+      kind: input.kind,
+      inspector: input.inspector,
+      status: '未依頼',
+      visual: visualItems.map(item => ({ itemId: item.itemId, result: null, comment: '', photoIds: [] })),
+      measurements: buildMeasurementEntries(targetSite),
+      findings: [],
+    }
+    setState(current => ({
+      ...current,
+      sites: input.owner ? current.sites.map(item => item.siteId === targetSite.siteId ? { ...item, owner: input.owner! } : item) : current.sites,
+      inspections: [...current.inspections, nextInspection],
+    }))
+  }
+
   const resetData = () => {
     if (!window.confirm('点検予定・点検結果・修繕案件・報告書チェック・不具合対応台帳を初期状態に戻します。よろしいですか？')) return
-    setState(resetState())
+    if (state.liveMode && monitoring.remoteSites) {
+      const today = toDateString(new Date())
+      const cleanLive: DemoState = {
+        version: 1,
+        seedVersion: state.seedVersion,
+        seededOn: today,
+        liveMode: true,
+        sites: monitoring.remoteSites.map(remote => buildRemoteSite(remote, today)),
+        inspections: [],
+        repairCases: [],
+        photos: [],
+        reportReviews: [],
+        incidents: [],
+      }
+      saveState(cleanLive)
+      setState(cleanLive)
+    } else {
+      setState(resetState())
+    }
     setSelectedId(null)
     setShare(closedShare)
     setLocalField(false)
@@ -333,10 +416,10 @@ function Admin({ session, onSignOut }: { session: Session; onSignOut: () => void
   }
 
   return <AppShell view={view} onNavigate={go} session={session} onSignOut={onSignOut}>
-    {view === 'monitoring' && <MonitoringScreen sites={state.sites} inspections={state.inspections} repairCases={state.repairCases} onOpenKarte={openKarte} onRegisterIncident={(monitor, remote) => monitor.alert && createIncident(monitor.siteId, monitor.alert, '遠隔監視', monitor, remote)} />}
+    {view === 'monitoring' && <MonitoringScreen sites={state.sites} inspections={state.inspections} repairCases={state.repairCases} snapshot={monitoring} onOpenKarte={openKarte} onRegisterIncident={(monitor, remote) => monitor.alert && createIncident(monitor.siteId, monitor.alert, '遠隔監視', monitor, remote)} />}
     {view === 'incidents' && <IncidentListScreen sites={state.sites} inspections={state.inspections} repairCases={state.repairCases} incidents={incidents} onOpen={openIncident} onOpenRepair={openRepair} onCreate={createIncident} />}
     {view === 'incident' && incident && incidentSite && <IncidentDetailScreen key={incident.id} incident={incident} site={incidentSite} inspections={state.inspections} repairCases={state.repairCases} onUpdate={updateIncident} onLog={recordIncident} onSchedule={scheduleVisit} onOpenInspection={openPrep} onOpenRepair={openRepair} onBack={() => go('incidents')} onOpenKarte={() => openKarte(incident.siteId)} />}
-    {view === 'schedule' && <ScheduleScreen sites={state.sites} inspections={state.inspections} reviews={state.reportReviews} onOpenReview={openReview} onOpen={openPrep} onReset={resetData} />}
+    {view === 'schedule' && <ScheduleScreen sites={state.sites} inspections={state.inspections} reviews={state.reportReviews} onOpenReview={openReview} onOpen={openPrep} onReset={resetData} onCreate={createScheduledInspection} />}
     {view === 'prep' && selected && site && <PrepScreen site={site} inspection={selected} review={sourceReview} progress={sourceProgress} onReview={() => sourceReview && openReview(sourceReview.reviewId)} previous={history.at(-1)} checkpoints={checkpoints} localMode={Boolean(selected.localField)} onBack={() => { setLocalField(false); if (selected.incidentId && incidents.some(item => item.id === selected.incidentId)) openIncident(selected.incidentId); else go('schedule') }} onRequest={() => void requestField()} onReport={openReportFlow} />}
     {view === 'photos' && selected && <PhotoReviewScreen photos={inspectionPhotos(selected, state.photos)} includedIds={(selected.reportLayout ?? []).map(entry => entry.photoId)} syncing={photoWork.busy} error={photoWork.error} onIncludedChange={setIncludedPhotos} onReplace={(photo, file) => void replacePhoto(photo, file)} onBack={() => setView('prep')} onConfirm={openReport} />}
     {view === 'report' && selected && site && <ReportScreen site={site} inspection={selected} previous={history.at(-1)} photos={state.photos}

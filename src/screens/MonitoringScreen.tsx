@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { formatNumber, formatQuantity, formatShortDate, formatTime } from '../logic/format'
 import { useMonitoring } from '../services/monitoringService'
-import type { Inspection, MonitoringRemoteSite, MonitoringStatus, RepairCase, Site } from '../types'
+import type { Inspection, MonitoringRemoteSite, MonitoringSnapshot, MonitoringStatus, RepairCase, Site } from '../types'
 
 type SiteState = '要対応' | '要確認' | '修繕対応中' | '正常' | '取得なし'
 const stateOrder: SiteState[] = ['要対応', '要確認', '修繕対応中', '取得なし', '正常']
@@ -14,9 +14,10 @@ const areaRank = (area: string) => {
   return index === -1 ? areaOrder.length : index
 }
 
-export function MonitoringScreen({ sites, inspections, repairCases, onOpenKarte, onRegisterIncident }: { sites: Site[]; inspections: Inspection[]; repairCases: RepairCase[]; onOpenKarte: (siteId: string, remoteSite?: MonitoringRemoteSite) => void; onRegisterIncident: (monitor: MonitoringStatus, remoteSite?: MonitoringRemoteSite) => void }) {
+export function MonitoringScreen({ sites, inspections, repairCases, snapshot: externalSnapshot, onOpenKarte, onRegisterIncident }: { sites: Site[]; inspections: Inspection[]; repairCases: RepairCase[]; snapshot?: MonitoringSnapshot; onOpenKarte: (siteId: string, remoteSite?: MonitoringRemoteSite) => void; onRegisterIncident: (monitor: MonitoringStatus, remoteSite?: MonitoringRemoteSite) => void }) {
   const now = useMemo(() => new Date(), [])
-  const snapshot = useMonitoring(sites, now)
+  const fallback = useMonitoring(externalSnapshot ? [] : sites, now)
+  const snapshot = externalSnapshot ?? fallback
   const displaySites: (Site | MonitoringRemoteSite)[] = snapshot.remoteSites ?? sites
   const rows = useMemo(() => {
     return displaySites.map(site => {

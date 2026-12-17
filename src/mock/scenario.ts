@@ -16,17 +16,30 @@ export const scenarioPhotos = (inspectionId: string): InspectionPhoto[] => [{ ph
 
 export function applyScenario(inspection: Inspection, site: Site, previous?: Pick<Inspection, 'measurements'>): Inspection {
   const weather = inspection.weather ?? '晴れ'
-  const raws = sampleMeasurementRaws(site, seededRandom(`scenario-${site.siteId}`), { [insulationKey]: '0.3' })
+  const allCircuits = site.pcs.flatMap(pcs => pcs.circuits.map(circuit => ({ pcsId: pcs.pcsId, circuit })))
+  const defaultTarget = allCircuits.find(item => item.circuit.circuitId === scenarioCircuitId)
+    ?? allCircuits[Math.min(3, Math.max(0, allCircuits.length - 1))]
+  const targetPcsId = defaultTarget?.pcsId ?? 'PCS-1'
+  const targetCircuitId = defaultTarget?.circuit.circuitId ?? scenarioCircuitId
+  const targetArray = site.arrays.find(item => item.arrayId === (defaultTarget?.circuit.arrayId ?? scenarioPanel.arrayId)) ?? site.arrays[0]
+  const targetRow = defaultTarget?.circuit.rows[0] ?? 1
+  const targetCol = targetArray ? Math.min(scenarioPanel.col, targetArray.cols) : 1
+  const targetKey = measurementKey('DC絶縁抵抗', targetPcsId, targetCircuitId)
+  const targetArrayLabel = targetArray?.label ?? `アレイ${scenarioPanel.arrayId}`
+
+  const raws = sampleMeasurementRaws(site, seededRandom(`scenario-${site.siteId}`), { [targetKey]: '0.3' })
   const photoId = scenarioPhotoId(inspection.inspectionId)
+  const commentText = `${targetArrayLabel} ${targetRow}段目${targetCol}列目のモジュール表面ガラスに割れ`
   const visual = inspection.visual.map(entry => entry.itemId === 'AR-01'
-    ? { ...entry, result: '×' as const, comment: 'アレイB 1段目5列目のモジュール表面ガラスに割れ', photoIds: [photoId] }
+    ? { ...entry, result: '×' as const, comment: commentText, photoIds: [photoId] }
     : { ...entry, result: entry.result ?? defaultVisualResult(entry.itemId) })
-  const panels = [{ row: scenarioPanel.row, col: scenarioPanel.col }]
+  const panels = [{ row: targetRow, col: targetCol }]
+  const arrayId = targetArray?.arrayId ?? scenarioPanel.arrayId
   const findings: Finding[] = [
-    { findingId: `F-${inspection.inspectionId}-PANEL`, source: 'visual', refKey: 'AR-01', arrayId: scenarioPanel.arrayId, panels, circuitId: scenarioCircuitId, comment: 'モジュール表面ガラスの割れ（雨水が入りやすい状態）', photoIds: [photoId] },
-    { findingId: `F-${inspection.inspectionId}-INSULATION`, source: 'measurement', refKey: insulationKey, arrayId: scenarioPanel.arrayId, panels, circuitId: scenarioCircuitId, comment: '回路の切り分けで、割れたモジュールの系統に低下を確認', photoIds: [photoId] },
+    { findingId: `F-${inspection.inspectionId}-PANEL`, source: 'visual', refKey: 'AR-01', arrayId, panels, circuitId: targetCircuitId, comment: 'モジュール表面ガラスの割れ（雨水が入りやすい状態）', photoIds: [photoId] },
+    { findingId: `F-${inspection.inspectionId}-INSULATION`, source: 'measurement', refKey: targetKey, arrayId, panels, circuitId: targetCircuitId, comment: '回路の切り分けで、割れたモジュールの系統に低下を確認', photoIds: [photoId] },
   ]
   // 先に手入力された欄は残す（デモ当日、数値を2〜3個打ってもらってから残りを埋めるため）。筋書きの欄だけは上書きする。
-  const measurements = judgeMeasurements(inspection.measurements.map(entry => ({ ...entry, raw: entry.key === insulationKey ? raws[entry.key] : entry.raw || raws[entry.key] })), site, weather, previous?.measurements)
+  const measurements = judgeMeasurements(inspection.measurements.map(entry => ({ ...entry, raw: entry.key === targetKey ? raws[entry.key] : entry.raw || raws[entry.key] })), site, weather, previous?.measurements)
   return { ...inspection, weather, visual, measurements, findings: [...inspection.findings.filter(finding => !findings.some(item => item.refKey === finding.refKey)), ...findings] }
 }
